@@ -5,6 +5,8 @@ members = [
     "crates/filecast-engines",
     "crates/filecast-cli",
     "crates/filecast-donut",
+    "crates/filecast-platform",
+    "crates/filecastd",
 ]
 
 [workspace.package]
@@ -15,6 +17,7 @@ license = "MIT"
 [workspace.dependencies]
 filecast-core = { path = "crates/filecast-core" }
 filecast-engines = { path = "crates/filecast-engines" }
+filecast-platform = { path = "crates/filecast-platform" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -45,7 +48,7 @@ ab_glyph = "0.2"
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client"] }
 x11rb = "0.13"
-rustix = { version = "1", features = ["fs", "pipe"] }
+rustix = { version = "1", features = ["fs", "pipe", "event", "process"] }
 
 # Testing
 tempfile = "3"

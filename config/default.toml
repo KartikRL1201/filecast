@@ -189,8 +189,8 @@ target_format = "folder"
 id = "images"
 name = "Images"
 categories = ["image", "vector"]
-front_presets = ["img-png", "img-jpg", "img-webp", "img-avif", "img-ico", "arc-zip"]
-back_presets = ["img-bmp", "img-tiff", "img-qoi", "vid-gif"]
+front_presets = ["img-jpg", "img-png", "img-webp", "doc-pdf", "img-ico", "arc-zip"]
+back_presets = ["img-avif", "img-bmp", "img-tiff", "img-qoi", "vid-gif"]
 
 [[profiles]]
 id = "video"

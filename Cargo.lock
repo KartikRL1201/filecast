@@ -444,6 +444,7 @@ dependencies = [
  "clap",
  "filecast-core",
  "filecast-engines",
+ "filecast-platform",
  "serde",
  "serde_json",
 ]
@@ -498,6 +499,30 @@ dependencies = [
  "toml",
  "zip",
  "zstd",
+]
+
+[[package]]
+name = "filecast-platform"
+version = "0.1.0"
+dependencies = [
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "filecastd"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "filecast-core",
+ "filecast-platform",
+ "rustix",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

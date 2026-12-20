@@ -105,10 +105,38 @@ impl DonutState {
             .collect();
 
         let profile: Option<&ToolbarProfile> = select_profile(&self.config.profiles, &detected);
+        let single_fmt = if detected.len() == 1 && self.files.len() == 1 {
+            Some(detected[0].id)
+        } else {
+            None
+        };
+        let multi_files = self.files.len() > 1;
+        let all_same_fmt = (!detected.is_empty()
+            && detected.len() == self.files.len()
+            && detected.iter().all(|f| f.id == detected[0].id))
+            .then_some(detected[0].id);
+
+        let keep_preset = |p: &Preset| -> bool {
+            // Never offer "Merge" for a single file — it only makes sense for 2+ files.
+            if p.combine && p.target_format == "pdf" && !multi_files {
+                return false;
+            }
+            // Hide a target format identical to the input file(s)' own format (unless packing a folder).
+            if let Some(same_id) = all_same_fmt.or(single_fmt)
+                && !p.combine
+                && p.target_format.eq_ignore_ascii_case(same_id)
+            {
+                return false;
+            }
+            true
+        };
+
         match profile {
             Some(p) => {
                 self.profile_name = if self.files.is_empty() && self.drag_mode {
                     "Drop files".into()
+                } else if let Some(fmt) = detected.first().filter(|_| self.files.len() == 1) {
+                    fmt.id.to_ascii_uppercase()
                 } else {
                     p.name.clone()
                 };
@@ -116,11 +144,13 @@ impl DonutState {
                     .front_presets
                     .iter()
                     .filter_map(|id| self.config.preset_by_id(id).cloned())
+                    .filter(keep_preset)
                     .collect();
                 self.back_slices = p
                     .back_presets
                     .iter()
                     .filter_map(|id| self.config.preset_by_id(id).cloned())
+                    .filter(keep_preset)
                     .collect();
             }
             None => {
@@ -288,7 +318,7 @@ impl DonutState {
 
     pub fn hub_hint(&self) -> Option<&'static str> {
         if self.active_group.is_some() {
-            return Some("Click hub: back");
+            return Some("Hub: back");
         }
         if self.has_back_face() {
             return Some(match self.face {
@@ -296,7 +326,7 @@ impl DonutState {
                 DonutFace::Back => "Tab: front",
             });
         }
-        None
+        Some("Esc: close")
     }
 }
 
@@ -365,6 +395,8 @@ mod tests {
         let mut state = DonutState::new(cfg, vec![PathBuf::from("photo.png")], false);
         assert_eq!(state.face, DonutFace::Front);
         assert!(state.has_back_face());
+        // Source's own format (`png`) is hidden so every slice is a real conversion.
+        assert!(state.front_slices.iter().all(|p| p.target_format != "png"));
 
         state.flip_face();
         assert_eq!(state.face, DonutFace::Back);
@@ -372,11 +404,24 @@ mod tests {
         assert_eq!(state.face, DonutFace::Front);
 
         let half = state.canvas_size() as f32 * 0.5;
-        // 12 o'clock selects slice 0 (`PNG` in default images profile).
+        // 12 o'clock selects slice 0 (`JPG` for a `.png` input).
         state.update_pointer(half, half - 100.0);
         state.commit_at_pointer();
         let sel = state.selection.unwrap();
         assert!(!sel.cancelled);
-        assert_eq!(sel.target_format.as_deref(), Some("png"));
+        assert_eq!(sel.target_format.as_deref(), Some("jpg"));
+    }
+
+    #[test]
+    fn hides_merge_pdf_for_single_pdf() {
+        let cfg = Config::embedded_default();
+        let single = DonutState::new(cfg.clone(), vec![PathBuf::from("doc.pdf")], false);
+        assert!(single.front_slices.iter().all(|p| p.id != "pdf-merge"));
+        let multi = DonutState::new(
+            cfg,
+            vec![PathBuf::from("a.pdf"), PathBuf::from("b.pdf")],
+            false,
+        );
+        assert!(multi.front_slices.iter().any(|p| p.id == "pdf-merge"));
     }
 }

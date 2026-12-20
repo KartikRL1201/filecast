@@ -1,0 +1,19 @@
+[package]
+name = "filecastd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Ultra-low-RAM background daemon for FileCast."
+
+[[bin]]
+name = "filecastd"
+path = "src/main.rs"
+
+[dependencies]
+filecast-core.workspace = true
+filecast-platform.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rustix.workspace = true
+anyhow.workspace = true
+clap.workspace = true

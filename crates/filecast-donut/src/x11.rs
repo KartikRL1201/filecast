@@ -69,7 +69,8 @@ pub fn run(mut state: DonutState, renderer: DonutRenderer) -> Result<DonutSelect
                 | EventMask::POINTER_MOTION
                 | EventMask::BUTTON_PRESS
                 | EventMask::BUTTON_RELEASE
-                | EventMask::KEY_PRESS,
+                | EventMask::KEY_PRESS
+                | EventMask::FOCUS_CHANGE,
         );
     if let Some(cmap) = colormap {
         aux = aux.colormap(cmap);
@@ -128,7 +129,8 @@ pub fn run(mut state: DonutState, renderer: DonutRenderer) -> Result<DonutSelect
             | EventMask::POINTER_MOTION
             | EventMask::BUTTON_PRESS
             | EventMask::BUTTON_RELEASE
-            | EventMask::KEY_PRESS,
+            | EventMask::KEY_PRESS
+            | EventMask::FOCUS_CHANGE,
     ))?;
     let _ = conn.set_input_focus(x11rb::protocol::xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME);
     conn.flush()?;
@@ -202,6 +204,7 @@ pub fn run(mut state: DonutState, renderer: DonutRenderer) -> Result<DonutSelect
                 KEYCODE_ENTER => state.commit_at_pointer(),
                 _ => {}
             },
+            Event::FocusOut(_) if !state.drag_mode => state.cancel(),
             Event::ClientMessage(msg) => {
                 if msg.type_ == atom_xdnd_enter {
                     dnd_source = Some(msg.data.as_data32()[0]);

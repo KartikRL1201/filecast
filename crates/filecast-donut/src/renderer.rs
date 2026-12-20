@@ -125,19 +125,30 @@ impl DonutRenderer {
                 self.draw_group_marker(&mut pixmap, center, arc, layout, base_transform);
             }
 
-            // Slice label (skip when nearly edge-on during flip).
+            // Slice label + clear category sub-label (skip when nearly edge-on during flip).
             if scale_x > 0.25 {
                 let (ax, ay) = slice_anchor(arc, layout, 0.52);
                 let tx = center + ax * scale_x;
                 let ty = center + ay;
-                let label = slices[i].label.to_ascii_uppercase();
-                let font_size = if label.len() > 7 { 11.0 } else { 13.5 };
+                let preset = &slices[i];
+                let label = preset.label.to_ascii_uppercase();
+                let font_size = if label.len() > 7 { 10.5 } else { 13.0 };
                 let color = if hovered {
                     (255, 255, 255, 255)
                 } else {
-                    (235, 237, 245, 255)
+                    (238, 240, 248, 255)
                 };
-                self.draw_centered_text(&mut pixmap, &label, tx, ty, font_size, color);
+                let sub_color = if hovered {
+                    (235, 232, 255, 230)
+                } else {
+                    (155, 160, 185, 200)
+                };
+                if let Some(sub) = slice_sublabel(preset) {
+                    self.draw_centered_text(&mut pixmap, &label, tx, ty - 6.0, font_size, color);
+                    self.draw_centered_text(&mut pixmap, sub, tx, ty + 9.0, 8.0, sub_color);
+                } else {
+                    self.draw_centered_text(&mut pixmap, &label, tx, ty, font_size, color);
+                }
             }
         }
 
@@ -325,6 +336,36 @@ impl DonutRenderer {
 impl Default for DonutRenderer {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Returns a concise human-readable hint under a donut slice label so every slice is obvious.
+fn slice_sublabel(preset: &filecast_core::presets::Preset) -> Option<&'static str> {
+    if preset.is_group() {
+        return Some("GROUP");
+    }
+    if preset.target_format == "folder" {
+        return Some(if preset.id.contains("split") {
+            "SPLIT"
+        } else {
+            "UNPACK"
+        });
+    }
+    if preset.combine {
+        return Some(if preset.target_format == "pdf" {
+            "MERGE"
+        } else {
+            "ARCHIVE"
+        });
+    }
+    match preset.target_format.as_str() {
+        "png" | "jpg" | "webp" | "avif" | "ico" | "bmp" | "tiff" | "qoi" | "gif" => Some("IMAGE"),
+        "mp4" | "webm" | "mov" | "mkv" | "avi" => Some("VIDEO"),
+        "mp3" | "flac" | "wav" | "opus" | "m4a" | "ogg" => Some("AUDIO"),
+        "pdf" | "html" => Some("DOC"),
+        "json" | "yaml" | "toml" | "csv" | "xml" => Some("DATA"),
+        "zip" | "tar.gz" | "tar.zst" | "7z" => Some("ARCHIVE"),
+        _ => None,
     }
 }
 

@@ -1,0 +1,11 @@
+[Unit]
+Description=FileCast ultra-lightweight file converter daemon
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/filecastd
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

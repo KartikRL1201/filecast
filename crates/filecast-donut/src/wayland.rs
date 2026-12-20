@@ -44,6 +44,8 @@ struct WaylandApp {
     argb_buf: Vec<u8>,
     canvas_size: u32,
     configured: bool,
+    was_activated: bool,
+    saw_key_focus: bool,
     current_offer: Option<PendingOffer>,
     drag_offer: Option<PendingOffer>,
     drag_serial: u32,
@@ -198,9 +200,27 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for WaylandApp {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let xdg_toplevel::Event::Close = event {
-            app.state.cancel();
-            app.done = true;
+        match event {
+            xdg_toplevel::Event::Close => {
+                app.state.cancel();
+                app.done = true;
+            }
+            xdg_toplevel::Event::Configure { states, .. } => {
+                // On Wayland, `states` is an array of native-endian u32 `xdg_toplevel::State` values.
+                // State::Activated == 4. Losing activation means the user clicked outside / switched windows.
+                let activated_u32 = xdg_toplevel::State::Activated as u32;
+                let is_activated = states
+                    .chunks_exact(4)
+                    .any(|b| u32::from_ne_bytes([b[0], b[1], b[2], b[3]]) == activated_u32);
+
+                if is_activated {
+                    app.was_activated = true;
+                } else if app.was_activated && !app.state.drag_mode {
+                    app.state.cancel();
+                    app.done = true;
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -283,13 +303,21 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandApp {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_keyboard::Event::Key {
-            key,
-            state: WEnum::Value(wl_keyboard::KeyState::Pressed),
-            ..
-        } = event
-        {
-            match key {
+        match event {
+            wl_keyboard::Event::Enter { .. } => {
+                app.saw_key_focus = true;
+            }
+            wl_keyboard::Event::Leave { .. } => {
+                if app.saw_key_focus && !app.state.drag_mode {
+                    app.state.cancel();
+                    app.done = true;
+                }
+            }
+            wl_keyboard::Event::Key {
+                key,
+                state: WEnum::Value(wl_keyboard::KeyState::Pressed),
+                ..
+            } => match key {
                 KEY_ESC => {
                     app.state.cancel();
                     app.done = true;
@@ -302,7 +330,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandApp {
                     }
                 }
                 _ => {}
-            }
+            },
+            _ => {}
         }
     }
 }
@@ -453,6 +482,8 @@ pub fn run(state: DonutState, renderer: DonutRenderer) -> Result<DonutSelection>
         argb_buf: vec![0u8; byte_len],
         canvas_size: size,
         configured: false,
+        was_activated: false,
+        saw_key_focus: false,
         current_offer: None,
         drag_offer: None,
         drag_serial: 0,

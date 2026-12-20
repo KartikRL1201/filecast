@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 filecast-core.workspace = true
 filecast-engines.workspace = true
+filecast-platform.workspace = true
 clap.workspace = true
 anyhow.workspace = true
 serde.workspace = true

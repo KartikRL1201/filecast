@@ -1,0 +1,18 @@
+{
+  "KPlugin": {
+    "Id": "filecast-donut",
+    "Name": "FileCast Donut",
+    "Description": "Centers the borderless FileCast donut menu on the cursor on the active Activity and desktop.",
+    "Icon": "transform-rotate",
+    "Authors": [
+      {
+        "Name": "FileCast Contributors"
+      }
+    ],
+    "License": "MIT",
+    "Version": "0.1.0"
+  },
+  "X-Plasma-API": "javascript",
+  "X-Plasma-MainScript": "code/main.js",
+  "KPackageStructure": "KWin/Script"
+}

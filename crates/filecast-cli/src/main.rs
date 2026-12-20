@@ -6,6 +6,7 @@ use filecast_core::job::{ConversionOptions, JobRequest};
 use filecast_core::planner::PlanRequest;
 use filecast_core::presets::{ConflictPolicy, FolderMode};
 use filecast_engines::EngineRegistry;
+use filecast_platform::ipc::{IpcRequest, IpcResponse, send_request};
 use std::fs;
 use std::io::{self, Read};
 use std::path::PathBuf;
@@ -100,6 +101,25 @@ enum Commands {
         #[arg(long)]
         init: bool,
     },
+
+    /// Open the donut menu for the given files (uses filecastd if running, else runs standalone)
+    Show {
+        /// Files to convert
+        #[arg(required = true)]
+        inputs: Vec<PathBuf>,
+    },
+
+    /// Query filecastd daemon status
+    Status,
+
+    /// Pause or resume filecastd global drag triggers
+    Pause,
+
+    /// Reload config.toml in the running filecastd daemon
+    Reload,
+
+    /// Gracefully stop the running filecastd daemon
+    Quit,
 
     /// Internal worker mode: reads a JobRequest JSON on stdin, outputs JobResult JSON on stdout
     Worker,
@@ -287,6 +307,119 @@ fn main() -> Result<()> {
                 print!("{DEFAULT_CONFIG_TOML}");
             }
         }
+
+        Commands::Show { inputs } => {
+            if let Ok(IpcResponse::Ok { .. }) = send_request(&IpcRequest::ShowDonut {
+                files: inputs.clone(),
+                drag: false,
+            }) {
+                return Ok(());
+            }
+
+            // Fallback when filecastd is not running: invoke sibling filecast-donut directly and
+            // convert right here.
+            let donut_bin = std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(|d| d.join("filecast-donut")))
+                .filter(|p| p.is_file())
+                .unwrap_or_else(|| PathBuf::from("filecast-donut"));
+
+            let mut cmd = std::process::Command::new(&donut_bin);
+            cmd.arg("--json").arg("--files");
+            for f in &inputs {
+                cmd.arg(f);
+            }
+            let out = cmd
+                .output()
+                .with_context(|| format!("failed to launch {}", donut_bin.display()))?;
+            if !out.status.success() {
+                bail!("filecast-donut exited with {}", out.status);
+            }
+            let val: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+            if val.get("cancelled").and_then(|v| v.as_bool()).unwrap_or(true) {
+                return Ok(());
+            }
+            let target = val
+                .get("target_format")
+                .and_then(|v| v.as_str())
+                .context("donut selection missing target_format")?;
+            let preset = val
+                .get("preset_id")
+                .and_then(|v| v.as_str())
+                .and_then(|id| cfg.preset_by_id(id));
+
+            let req = JobRequest {
+                inputs,
+                target_format: target.to_string(),
+                options: ConversionOptions {
+                    quality: preset.and_then(|p| p.quality),
+                    grayscale: preset.is_some_and(|p| p.grayscale),
+                    combine: preset.is_some_and(|p| p.combine),
+                    ..Default::default()
+                },
+                output: preset
+                    .and_then(|p| p.output.clone())
+                    .unwrap_or_else(|| cfg.output.clone()),
+            };
+            let result = registry.execute_job(&req, &cfg.general.engine_priority);
+            for o in &result.outcomes {
+                if let Some(err) = &o.error {
+                    eprintln!("ERR  {}: {err}", o.input.display());
+                } else if !o.skipped {
+                    println!(
+                        "OK   {} -> {}  [{}]",
+                        o.input.display(),
+                        o.outputs
+                            .iter()
+                            .map(|p| p.display().to_string())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        o.route.join(" | ")
+                    );
+                }
+            }
+        }
+
+        Commands::Status => match send_request(&IpcRequest::Status)? {
+            IpcResponse::Status {
+                paused,
+                active_jobs,
+                completed_jobs,
+                failed_jobs,
+                donut_open,
+                evdev_active,
+                version,
+            } => {
+                println!(
+                    "filecastd {version} | {} | evdev: {} | donut: {} | jobs: {} active, {} done, {} failed",
+                    if paused { "paused" } else { "running" },
+                    if evdev_active { "on" } else { "off" },
+                    if donut_open { "open" } else { "closed" },
+                    active_jobs,
+                    completed_jobs,
+                    failed_jobs
+                );
+            }
+            other => println!("{other:?}"),
+        },
+
+        Commands::Pause => match send_request(&IpcRequest::TogglePause)? {
+            IpcResponse::Ok { message } => println!("{message}"),
+            IpcResponse::Error { message } => bail!("{message}"),
+            _ => {}
+        },
+
+        Commands::Reload => match send_request(&IpcRequest::ReloadConfig)? {
+            IpcResponse::Ok { message } => println!("{message}"),
+            IpcResponse::Error { message } => bail!("{message}"),
+            _ => {}
+        },
+
+        Commands::Quit => match send_request(&IpcRequest::Shutdown)? {
+            IpcResponse::Ok { message } => println!("{message}"),
+            IpcResponse::Error { message } => bail!("{message}"),
+            _ => {}
+        },
 
         Commands::Worker => {
             let mut input = String::new();
