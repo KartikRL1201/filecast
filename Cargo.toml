@@ -48,6 +48,7 @@ ab_glyph = "0.2"
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client"] }
 x11rb = "0.13"
+xkbcommon = "0.8"
 rustix = { version = "1", features = ["fs", "pipe", "event", "process"] }
 
 # Testing

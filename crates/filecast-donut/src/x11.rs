@@ -11,9 +11,24 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::wrapper::ConnectionExt as WrapperConnectionExt;
 
-const KEYCODE_ESC: u8 = 9;
-const KEYCODE_TAB: u8 = 23;
-const KEYCODE_ENTER: u8 = 36;
+const KEYSYM_ESCAPE: u32 = 0xff1b;
+const KEYSYM_TAB: u32 = 0xff09;
+const KEYSYM_ISO_LEFT_TAB: u32 = 0xfe20;
+const KEYSYM_RETURN: u32 = 0xff0d;
+const KEYSYM_KP_ENTER: u32 = 0xff8d;
+
+fn keycode_to_keysym(
+    keycode: u8,
+    min_keycode: u8,
+    keysyms_per_keycode: usize,
+    keysyms: &[u32],
+) -> Option<u32> {
+    if keycode < min_keycode || keysyms_per_keycode == 0 {
+        return None;
+    }
+    let idx = (keycode - min_keycode) as usize * keysyms_per_keycode;
+    keysyms.get(idx).copied()
+}
 
 fn find_argb_visual(
     conn: &impl Connection,
@@ -135,6 +150,13 @@ pub fn run(mut state: DonutState, renderer: DonutRenderer) -> Result<DonutSelect
     let _ = conn.set_input_focus(x11rb::protocol::xproto::InputFocus::PARENT, win, x11rb::CURRENT_TIME);
     conn.flush()?;
 
+    let setup = conn.setup();
+    let min_kc = setup.min_keycode;
+    let kc_count = setup.max_keycode.saturating_sub(min_kc).saturating_add(1);
+    let kmap = conn.get_keyboard_mapping(min_kc, kc_count)?.reply()?;
+    let kpp = kmap.keysyms_per_keycode as usize;
+    let keysyms = kmap.keysyms;
+
     let mut argb_buf = vec![0u8; (size * size * 4) as usize];
     let mut last_frame = Instant::now();
     let mut dnd_source: Option<u32> = None;
@@ -198,10 +220,10 @@ pub fn run(mut state: DonutState, renderer: DonutRenderer) -> Result<DonutSelect
                 4 | 5 => state.flip_from_wheel(),
                 _ => {}
             },
-            Event::KeyPress(ev) => match ev.detail {
-                KEYCODE_ESC => state.cancel(),
-                KEYCODE_TAB => state.flip_face(),
-                KEYCODE_ENTER => state.commit_at_pointer(),
+            Event::KeyPress(ev) => match keycode_to_keysym(ev.detail, min_kc, kpp, &keysyms) {
+                Some(KEYSYM_ESCAPE) => state.cancel(),
+                Some(KEYSYM_TAB | KEYSYM_ISO_LEFT_TAB) => state.flip_face(),
+                Some(KEYSYM_RETURN | KEYSYM_KP_ENTER) => state.commit_at_pointer(),
                 _ => {}
             },
             Event::FocusOut(_) if !state.drag_mode => state.cancel(),

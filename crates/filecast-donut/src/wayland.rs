@@ -12,12 +12,15 @@ use wayland_client::protocol::{
 };
 use wayland_client::{Connection, Dispatch, QueueHandle, WEnum, event_created_child};
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
+use xkbcommon::xkb;
 
-const KEY_ESC: u32 = 1;
-const KEY_TAB: u32 = 15;
-const KEY_ENTER: u32 = 28;
 const BTN_LEFT: u32 = 272;
 const BTN_RIGHT: u32 = 273;
+const KEYSYM_ESCAPE: u32 = 0xff1b;
+const KEYSYM_TAB: u32 = 0xff09;
+const KEYSYM_ISO_LEFT_TAB: u32 = 0xfe20;
+const KEYSYM_RETURN: u32 = 0xff0d;
+const KEYSYM_KP_ENTER: u32 = 0xff8d;
 
 struct PendingOffer {
     offer: wl_data_offer::WlDataOffer,
@@ -37,6 +40,8 @@ struct WaylandApp {
     toplevel: Option<xdg_toplevel::XdgToplevel>,
     pointer: Option<wl_pointer::WlPointer>,
     keyboard: Option<wl_keyboard::WlKeyboard>,
+    xkb_context: xkb::Context,
+    xkb_state: Option<xkb::State>,
     data_device: Option<wl_data_device::WlDataDevice>,
     shm_fd: OwnedFd,
     shm_pool: Option<wl_shm_pool::WlShmPool>,
@@ -304,6 +309,41 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandApp {
         _: &QueueHandle<Self>,
     ) {
         match event {
+            wl_keyboard::Event::Keymap {
+                format: WEnum::Value(wl_keyboard::KeymapFormat::XkbV1),
+                fd,
+                size,
+            } => {
+                // SAFETY: compositor provides a valid XKB v1 keymap fd of length `size`.
+                let mut file = std::fs::File::from(fd);
+                let mut bytes = vec![0u8; size as usize];
+                if file.read_exact(&mut bytes).is_ok() {
+                    if let Some(end) = bytes.iter().position(|&b| b == 0) {
+                        bytes.truncate(end);
+                    }
+                    if let Ok(keymap_str) = std::str::from_utf8(&bytes)
+                        && let Some(keymap) = xkb::Keymap::new_from_string(
+                            &app.xkb_context,
+                            keymap_str.to_string(),
+                            xkb::KEYMAP_FORMAT_TEXT_V1,
+                            xkb::KEYMAP_COMPILE_NO_FLAGS,
+                        )
+                    {
+                        app.xkb_state = Some(xkb::State::new(&keymap));
+                    }
+                }
+            }
+            wl_keyboard::Event::Modifiers {
+                mods_depressed,
+                mods_latched,
+                mods_locked,
+                group,
+                ..
+            } => {
+                if let Some(st) = app.xkb_state.as_mut() {
+                    st.update_mask(mods_depressed, mods_latched, mods_locked, 0, 0, group);
+                }
+            }
             wl_keyboard::Event::Enter { .. } => {
                 app.saw_key_focus = true;
             }
@@ -317,20 +357,37 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandApp {
                 key,
                 state: WEnum::Value(wl_keyboard::KeyState::Pressed),
                 ..
-            } => match key {
-                KEY_ESC => {
-                    app.state.cancel();
-                    app.done = true;
-                }
-                KEY_TAB => app.state.flip_face(),
-                KEY_ENTER => {
-                    app.state.commit_at_pointer();
-                    if app.state.selection.is_some() {
+            } => {
+                // Translate physical evdev keycode (+8 for XKB) through the active compositor keymap
+                // so remaps like `caps:escape` / `caps:swapescape` work seamlessly.
+                let sym = app
+                    .xkb_state
+                    .as_ref()
+                    .map(|st| st.key_get_one_sym(xkb::Keycode::new(key + 8)).raw());
+
+                match sym {
+                    Some(KEYSYM_ESCAPE) | None if sym == Some(KEYSYM_ESCAPE) || (sym.is_none() && key == 1) => {
+                        app.state.cancel();
                         app.done = true;
                     }
+                    Some(KEYSYM_TAB | KEYSYM_ISO_LEFT_TAB) | None
+                        if matches!(sym, Some(KEYSYM_TAB | KEYSYM_ISO_LEFT_TAB))
+                            || (sym.is_none() && key == 15) =>
+                    {
+                        app.state.flip_face();
+                    }
+                    Some(KEYSYM_RETURN | KEYSYM_KP_ENTER) | None
+                        if matches!(sym, Some(KEYSYM_RETURN | KEYSYM_KP_ENTER))
+                            || (sym.is_none() && key == 28) =>
+                    {
+                        app.state.commit_at_pointer();
+                        if app.state.selection.is_some() {
+                            app.done = true;
+                        }
+                    }
+                    _ => {}
                 }
-                _ => {}
-            },
+            }
             _ => {}
         }
     }
@@ -475,6 +532,8 @@ pub fn run(state: DonutState, renderer: DonutRenderer) -> Result<DonutSelection>
         toplevel: None,
         pointer: None,
         keyboard: None,
+        xkb_context: xkb::Context::new(xkb::CONTEXT_NO_FLAGS),
+        xkb_state: None,
         data_device: None,
         shm_fd,
         shm_pool: None,

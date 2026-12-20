@@ -16,6 +16,7 @@ ab_glyph.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
 x11rb.workspace = true
+xkbcommon.workspace = true
 rustix.workspace = true
 clap.workspace = true
 anyhow.workspace = true
