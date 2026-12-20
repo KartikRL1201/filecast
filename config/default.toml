@@ -1,0 +1,242 @@
+# FileCast default configuration
+# Copy to ~/.config/filecast/config.toml to customize.
+
+[general]
+# Engine tie-breaking priority (earlier = preferred when costs match).
+engine_priority = [
+    "image-rs",
+    "svg-resvg",
+    "archive-rs",
+    "data-rs",
+    "text-rs",
+    "pdf-lopdf",
+    "magick",
+    "ffmpeg",
+    "7z",
+]
+reduce_motion = false
+
+[output]
+# Folder strategy: "next_to_source" | "subfolder" | "fixed"
+folder_mode = "next_to_source"
+subfolder_name = "converted"
+# fixed_dir = "/home/user/Converted"
+# Filename template tokens: {name}, {ext}
+filename_template = "{name}.{ext}"
+# Conflict policy: "rename" | "skip" | "overwrite"
+conflict_policy = "rename"
+replace_original = false
+
+[donut]
+inner_radius = 56.0
+outer_radius = 152.0
+slice_gap_deg = 2.0
+flip_with_wheel = true
+opacity = 0.94
+
+[trigger]
+modifiers = ["Ctrl"]
+drag_threshold_px = 14
+allow_late_modifier = true
+excluded_apps = []
+
+# --- Presets ---
+
+[[presets]]
+id = "img-png"
+label = "PNG"
+target_format = "png"
+
+[[presets]]
+id = "img-jpg"
+label = "JPG"
+target_format = "jpg"
+quality = 88
+
+[[presets]]
+id = "img-webp"
+label = "WebP"
+target_format = "webp"
+quality = 84
+
+[[presets]]
+id = "img-avif"
+label = "AVIF"
+target_format = "avif"
+quality = 72
+
+[[presets]]
+id = "img-ico"
+label = "ICO"
+target_format = "ico"
+
+[[presets]]
+id = "img-bmp"
+label = "BMP"
+target_format = "bmp"
+
+[[presets]]
+id = "img-tiff"
+label = "TIFF"
+target_format = "tiff"
+
+[[presets]]
+id = "img-qoi"
+label = "QOI"
+target_format = "qoi"
+
+[[presets]]
+id = "doc-pdf"
+label = "PDF"
+target_format = "pdf"
+
+[[presets]]
+id = "text-html"
+label = "HTML"
+target_format = "html"
+
+[[presets]]
+id = "arc-zip"
+label = "ZIP"
+target_format = "zip"
+combine = true
+
+[[presets]]
+id = "arc-targz"
+label = "TAR.GZ"
+target_format = "tar.gz"
+combine = true
+
+[[presets]]
+id = "arc-extract"
+label = "Extract"
+target_format = "folder"
+
+[[presets]]
+id = "vid-mp4"
+label = "MP4"
+target_format = "mp4"
+
+[[presets]]
+id = "vid-webm"
+label = "WebM"
+target_format = "webm"
+
+[[presets]]
+id = "vid-gif"
+label = "GIF"
+target_format = "gif"
+
+[[presets]]
+id = "aud-mp3"
+label = "MP3"
+target_format = "mp3"
+
+[[presets]]
+id = "aud-flac"
+label = "FLAC"
+target_format = "flac"
+
+[[presets]]
+id = "aud-wav"
+label = "WAV"
+target_format = "wav"
+
+[[presets]]
+id = "aud-opus"
+label = "OPUS"
+target_format = "opus"
+
+[[presets]]
+id = "data-json"
+label = "JSON"
+target_format = "json"
+
+[[presets]]
+id = "data-yaml"
+label = "YAML"
+target_format = "yaml"
+
+[[presets]]
+id = "data-toml"
+label = "TOML"
+target_format = "toml"
+
+[[presets]]
+id = "data-csv"
+label = "CSV"
+target_format = "csv"
+
+[[presets]]
+id = "data-xml"
+label = "XML"
+target_format = "xml"
+
+[[presets]]
+id = "pdf-merge"
+label = "Merge PDF"
+target_format = "pdf"
+combine = true
+
+[[presets]]
+id = "pdf-split"
+label = "Split PDF"
+target_format = "folder"
+
+# --- Donut Profiles ---
+
+[[profiles]]
+id = "images"
+name = "Images"
+categories = ["image", "vector"]
+front_presets = ["img-png", "img-jpg", "img-webp", "img-avif", "img-ico", "arc-zip"]
+back_presets = ["img-bmp", "img-tiff", "img-qoi", "vid-gif"]
+
+[[profiles]]
+id = "video"
+name = "Video"
+categories = ["video"]
+front_presets = ["vid-mp4", "vid-webm", "vid-gif", "aud-mp3", "aud-flac", "arc-zip"]
+back_presets = ["aud-wav", "aud-opus"]
+
+[[profiles]]
+id = "audio"
+name = "Audio"
+categories = ["audio"]
+front_presets = ["aud-mp3", "aud-flac", "aud-wav", "aud-opus", "arc-zip"]
+back_presets = []
+
+[[profiles]]
+id = "pdf"
+name = "PDF"
+extensions = ["pdf"]
+front_presets = ["pdf-merge", "pdf-split", "img-png", "img-jpg", "arc-zip"]
+back_presets = ["img-webp", "img-tiff"]
+
+[[profiles]]
+id = "archives"
+name = "Archives"
+categories = ["archive"]
+front_presets = ["arc-extract", "arc-zip", "arc-targz"]
+back_presets = []
+
+[[profiles]]
+id = "data"
+name = "Data"
+categories = ["data"]
+front_presets = ["data-json", "data-yaml", "data-toml", "data-csv", "data-xml", "arc-zip"]
+back_presets = []
+
+[[profiles]]
+id = "text"
+name = "Text & Markup"
+categories = ["text"]
+front_presets = ["text-html", "arc-zip"]
+back_presets = []
+
+[[profiles]]
+id = "mixed"
+name = "Mixed Selection"
+mixed = true
+front_presets = ["arc-zip", "arc-targz", "pdf-merge"]
+back_presets = []

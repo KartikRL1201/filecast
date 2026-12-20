@@ -1,0 +1,18 @@
+[package]
+name = "filecast-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Command-line interface and worker entrypoint for FileCast."
+
+[[bin]]
+name = "filecast"
+path = "src/main.rs"
+
+[dependencies]
+filecast-core.workspace = true
+filecast-engines.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true

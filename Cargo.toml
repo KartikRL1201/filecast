@@ -1,0 +1,49 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/filecast-core",
+    "crates/filecast-engines",
+    "crates/filecast-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+filecast-core = { path = "crates/filecast-core" }
+filecast-engines = { path = "crates/filecast-engines" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml_ng = "0.10"
+toml = "0.8"
+thiserror = "2"
+anyhow = "1"
+bitflags = "2"
+clap = { version = "4", features = ["derive"] }
+
+# Tier 1 pure-Rust conversion engines
+image = { version = "0.25", default-features = false, features = [
+    "png", "jpeg", "webp", "gif", "bmp", "tiff", "ico", "qoi", "pnm", "tga", "dds", "hdr", "ff",
+] }
+resvg = { version = "0.45", default-features = false, features = ["raster-images"] }
+tiny-skia = "0.11"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+tar = "0.4"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+zstd = "0.13"
+csv = "1"
+quick-xml = "0.37"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+lopdf = { version = "0.36", default-features = false }
+
+# Testing
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+opt-level = 3

@@ -1,0 +1,240 @@
+use filecast_core::job::{ConversionOptions, JobRequest};
+use filecast_core::presets::{FolderMode, OutputRule};
+use filecast_engines::EngineRegistry;
+use image::{ImageBuffer, Rgba};
+use lopdf::{Dictionary, Document, Object, Stream, content::{Content, Operation}};
+use std::fs;
+use std::path::Path;
+
+fn write_test_png(path: &Path) {
+    let img = ImageBuffer::from_fn(32, 24, |x, y| {
+        Rgba([(x * 8) as u8, (y * 10) as u8, 180, 255])
+    });
+    img.save(path).unwrap();
+}
+
+fn write_test_pdf(path: &Path, label: &str) {
+    let mut doc = Document::with_version("1.5");
+    let pages_id = doc.new_object_id();
+    let font_id = doc.add_object(Dictionary::from_iter([
+        ("Type", "Font".into()),
+        ("Subtype", "Type1".into()),
+        ("BaseFont", "Helvetica".into()),
+    ]));
+    let resources_id = doc.add_object(Dictionary::from_iter([(
+        "Font",
+        Dictionary::from_iter([("F1", font_id.into())]).into(),
+    )]));
+    let content = Content {
+        operations: vec![
+            Operation::new("BT", vec![]),
+            Operation::new("Tf", vec!["F1".into(), 18.into()]),
+            Operation::new("Td", vec![50.into(), 700.into()]),
+            Operation::new("Tj", vec![Object::string_literal(label)]),
+            Operation::new("ET", vec![]),
+        ],
+    };
+    let content_id = doc.add_object(Stream::new(Dictionary::new(), content.encode().unwrap()));
+    let page_id = doc.add_object(Dictionary::from_iter([
+        ("Type", "Page".into()),
+        ("Parent", pages_id.into()),
+        ("MediaBox", vec![0.into(), 0.into(), 612.into(), 792.into()].into()),
+        ("Contents", content_id.into()),
+        ("Resources", resources_id.into()),
+    ]));
+    let pages = Dictionary::from_iter([
+        ("Type", "Pages".into()),
+        ("Kids", vec![page_id.into()].into()),
+        ("Count", 1.into()),
+    ]);
+    doc.objects.insert(pages_id, Object::Dictionary(pages));
+    let catalog_id = doc.add_object(Dictionary::from_iter([
+        ("Type", "Catalog".into()),
+        ("Pages", pages_id.into()),
+    ]));
+    doc.trailer.set("Root", catalog_id);
+    doc.compress();
+    doc.save(path).unwrap();
+}
+
+#[test]
+fn raster_image_conversions_and_transforms() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("sample.png");
+    write_test_png(&src);
+
+    let registry = EngineRegistry::with_defaults();
+    for target in ["jpg", "webp", "bmp", "qoi", "ico", "tiff"] {
+        let req = JobRequest {
+            inputs: vec![src.clone()],
+            target_format: target.into(),
+            options: ConversionOptions {
+                quality: Some(85),
+                resize_width: Some(16),
+                grayscale: target == "bmp",
+                ..Default::default()
+            },
+            output: OutputRule::default(),
+        };
+        let res = registry.execute_job(&req, &[]);
+        assert_eq!(res.outcomes.len(), 1);
+        let outcome = &res.outcomes[0];
+        assert!(outcome.error.is_none(), "{target} failed: {:?}", outcome.error);
+        assert!(outcome.outputs[0].exists());
+    }
+}
+
+#[test]
+fn svg_multi_hop_converts_to_webp_via_png() {
+    let dir = tempfile::tempdir().unwrap();
+    let svg = dir.path().join("icon.svg");
+    fs::write(
+        &svg,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="24" fill="#6c63ff"/></svg>"##,
+    )
+    .unwrap();
+
+    let registry = EngineRegistry::with_defaults();
+    let req = JobRequest {
+        inputs: vec![svg],
+        target_format: "webp".into(),
+        options: ConversionOptions::default(),
+        output: OutputRule::default(),
+    };
+    let res = registry.execute_job(&req, &[]);
+    let outcome = &res.outcomes[0];
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    assert_eq!(outcome.route.len(), 2);
+    assert!(outcome.route[0].contains("svg-resvg"));
+    assert!(outcome.route[1].contains("image-rs"));
+    assert!(outcome.outputs[0].exists());
+}
+
+#[test]
+fn archive_pack_and_extract_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a.txt");
+    let b = dir.path().join("b.txt");
+    fs::write(&a, "hello").unwrap();
+    fs::write(&b, "world").unwrap();
+
+    let registry = EngineRegistry::with_defaults();
+    for fmt in ["zip", "tar.gz", "tar.zst"] {
+        let pack_req = JobRequest {
+            inputs: vec![a.clone(), b.clone()],
+            target_format: fmt.into(),
+            options: ConversionOptions {
+                combine: true,
+                ..Default::default()
+            },
+            output: OutputRule {
+                folder_mode: FolderMode::Subfolder,
+                subfolder_name: format!("packed_{}", fmt.replace('.', "_")),
+                ..Default::default()
+            },
+        };
+        let pack_res = registry.execute_job(&pack_req, &[]);
+        let pack_out = &pack_res.outcomes[0];
+        assert!(pack_out.error.is_none(), "{fmt} pack failed: {:?}", pack_out.error);
+        let arc_path = &pack_out.outputs[0];
+
+        let extract_req = JobRequest {
+            inputs: vec![arc_path.clone()],
+            target_format: "folder".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        };
+        let ext_res = registry.execute_job(&extract_req, &[]);
+        let ext_out = &ext_res.outcomes[0];
+        assert!(ext_out.error.is_none(), "{fmt} extract failed: {:?}", ext_out.error);
+        let folder = &ext_out.outputs[0];
+        assert_eq!(fs::read_to_string(folder.join("a.txt")).unwrap(), "hello");
+        assert_eq!(fs::read_to_string(folder.join("b.txt")).unwrap(), "world");
+    }
+}
+
+#[test]
+fn data_format_round_trips() {
+    let dir = tempfile::tempdir().unwrap();
+    let json = dir.path().join("items.json");
+    fs::write(
+        &json,
+        r#"[{"name":"alice","score":42},{"name":"bob","score":99}]"#,
+    )
+    .unwrap();
+
+    let registry = EngineRegistry::with_defaults();
+    for target in ["yaml", "toml", "csv", "xml"] {
+        let req = JobRequest {
+            inputs: vec![json.clone()],
+            target_format: target.into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        };
+        let res = registry.execute_job(&req, &[]);
+        let outcome = &res.outcomes[0];
+        assert!(outcome.error.is_none(), "{target} failed: {:?}", outcome.error);
+        let body = fs::read_to_string(&outcome.outputs[0]).unwrap();
+        assert!(body.contains("alice"), "{target} missing alice:\n{body}");
+    }
+}
+
+#[test]
+fn markdown_to_html_renders_headings_and_tables() {
+    let dir = tempfile::tempdir().unwrap();
+    let md = dir.path().join("note.md");
+    fs::write(&md, "# FileCast\n\n| A | B |\n|---|---|\n| 1 | 2 |\n").unwrap();
+
+    let registry = EngineRegistry::with_defaults();
+    let req = JobRequest {
+        inputs: vec![md],
+        target_format: "html".into(),
+        options: ConversionOptions::default(),
+        output: OutputRule::default(),
+    };
+    let res = registry.execute_job(&req, &[]);
+    let outcome = &res.outcomes[0];
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    let html = fs::read_to_string(&outcome.outputs[0]).unwrap();
+    assert!(html.contains("<h1>FileCast</h1>"));
+    assert!(html.contains("<table>"));
+}
+
+#[test]
+fn pdf_merge_and_split_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let p1 = dir.path().join("one.pdf");
+    let p2 = dir.path().join("two.pdf");
+    write_test_pdf(&p1, "Page One");
+    write_test_pdf(&p2, "Page Two");
+
+    let registry = EngineRegistry::with_defaults();
+    let merge_req = JobRequest {
+        inputs: vec![p1, p2],
+        target_format: "pdf".into(),
+        options: ConversionOptions {
+            combine: true,
+            ..Default::default()
+        },
+        output: OutputRule::default(),
+    };
+    let merge_res = registry.execute_job(&merge_req, &[]);
+    let merge_out = &merge_res.outcomes[0];
+    assert!(merge_out.error.is_none(), "{:?}", merge_out.error);
+    let merged_path = &merge_out.outputs[0];
+
+    let merged_doc = Document::load(merged_path).unwrap();
+    assert_eq!(merged_doc.get_pages().len(), 2);
+
+    let split_req = JobRequest {
+        inputs: vec![merged_path.clone()],
+        target_format: "folder".into(),
+        options: ConversionOptions::default(),
+        output: OutputRule::default(),
+    };
+    let split_res = registry.execute_job(&split_req, &[]);
+    let split_out = &split_res.outcomes[0];
+    assert!(split_out.error.is_none(), "{:?}", split_out.error);
+    assert_eq!(split_out.outputs.len(), 2);
+    assert!(split_out.outputs.iter().all(|p| p.exists()));
+}

@@ -1,0 +1,28 @@
+[package]
+name = "filecast-engines"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Built-in pure-Rust conversion engines and external engine adapters for FileCast."
+
+[dependencies]
+filecast-core.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml_ng.workspace = true
+toml.workspace = true
+image.workspace = true
+resvg.workspace = true
+tiny-skia.workspace = true
+zip.workspace = true
+tar.workspace = true
+flate2.workspace = true
+zstd.workspace = true
+csv.workspace = true
+quick-xml.workspace = true
+pulldown-cmark.workspace = true
+lopdf.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
