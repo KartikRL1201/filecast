@@ -1,0 +1,23 @@
+[package]
+name = "filecast-donut"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Ultra-lightweight CPU-rendered radial donut menu overlay for FileCast."
+
+[[bin]]
+name = "filecast-donut"
+path = "src/main.rs"
+
+[dependencies]
+filecast-core.workspace = true
+tiny-skia.workspace = true
+ab_glyph.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
+x11rb.workspace = true
+rustix.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true

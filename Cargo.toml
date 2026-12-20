@@ -4,6 +4,7 @@ members = [
     "crates/filecast-core",
     "crates/filecast-engines",
     "crates/filecast-cli",
+    "crates/filecast-donut",
 ]
 
 [workspace.package]
@@ -38,6 +39,13 @@ csv = "1"
 quick-xml = "0.37"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 lopdf = { version = "0.36", default-features = false }
+
+# Tier 2 / overlay dependencies
+ab_glyph = "0.2"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client"] }
+x11rb = "0.13"
+rustix = { version = "1", features = ["fs", "pipe"] }
 
 # Testing
 tempfile = "3"
