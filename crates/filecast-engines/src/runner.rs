@@ -4,7 +4,7 @@ use crate::data::DataConverter;
 use crate::external::{FfmpegConverter, MagickConverter, SevenZipConverter};
 use crate::external_extra::{
     CalibreConverter, ExifToolConverter, GhostscriptConverter, LibreOfficeConverter,
-    PandocConverter, RhwpConverter, TesseractConverter, WeasyPrintConverter,
+    PandocConverter, PopplerConverter, RhwpConverter, TesseractConverter, WeasyPrintConverter,
 };
 use crate::geo::GeoConverter;
 use crate::image_rs::ImageRsConverter;
@@ -96,6 +96,7 @@ impl EngineRegistry {
             Arc::new(SubtitleConverter::new()),
             Arc::new(TextConverter::new()),
             Arc::new(PdfLopdfConverter::new()),
+            Arc::new(PopplerConverter::detect()),
             Arc::new(MagickConverter::detect()),
             Arc::new(FfmpegConverter::detect()),
             Arc::new(GhostscriptConverter::detect()),

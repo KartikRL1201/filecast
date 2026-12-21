@@ -16,6 +16,7 @@ engine_priority = [
     "subtitles-rs",
     "text-rs",
     "pdf-lopdf",
+    "poppler",
     "ghostscript",
     "magick",
     "ffmpeg",
@@ -458,8 +459,8 @@ back_presets = []
 id = "pdf"
 name = "PDF"
 extensions = ["pdf"]
-front_presets = ["pdf-merge", "pdf-split", "img-png", "img-jpg", "arc-zip"]
-back_presets = ["img-webp", "img-tiff"]
+front_presets = ["doc-docx", "doc-txt", "img-png", "img-jpg", "pdf-split", "pdf-merge"]
+back_presets = ["doc-odt", "text-html", "slides-pptx", "img-webp", "img-tiff", "arc-zip"]
 
 [[profiles]]
 id = "archives"

@@ -87,6 +87,12 @@ fn lo_edges() -> &'static [ConversionEdge] {
                 }
             }
         }
+        for t in ["docx", "odt", "rtf", "html"] {
+            out.push(ConversionEdge::new("pdf", t, 14));
+        }
+        for t in ["pptx", "odp"] {
+            out.push(ConversionEdge::new("pdf", t, 15));
+        }
         out
     })
 }
@@ -128,18 +134,29 @@ impl Converter for LibreOfficeConverter {
         fs::create_dir_all(&out_dir)?;
 
         let lo_target = if ctx.to == "txt" { "txt:Text" } else { ctx.to };
-        let args = vec![
+        let mut args = vec![
             "--headless".into(),
             "--nologo".into(),
             "--nodefault".into(),
             "--norestore".into(),
             format!("-env:UserInstallation=file://{}", profile_dir.display()),
+        ];
+        // LibreOffice requires explicit import filters to open PDFs as Writer/Impress documents.
+        if ctx.from == "pdf" {
+            let filter = if matches!(ctx.to, "pptx" | "odp" | "otp" | "fodp") {
+                "--infilter=impress_pdf_import"
+            } else {
+                "--infilter=writer_pdf_import"
+            };
+            args.push(filter.into());
+        }
+        args.extend([
             "--convert-to".into(),
             lo_target.into(),
             "--outdir".into(),
             out_dir.to_string_lossy().into_owned(),
             ctx.input.to_string_lossy().into_owned(),
-        ];
+        ]);
 
         let run_res = run_cmd(bin, &args);
         if let Err(e) = run_res {
@@ -169,6 +186,86 @@ impl Converter for LibreOfficeConverter {
         }
         let _ = fs::remove_dir_all(&tmp_dir);
         Ok(vec![ctx.output.clone()])
+    }
+}
+
+// --- Poppler (fast lossless PDF -> TXT / HTML) ---
+
+const POPPLER_EDGES: &[ConversionEdge] = &[
+    ConversionEdge::new("pdf", "txt", 8),
+    ConversionEdge::new("pdf", "html", 10),
+];
+
+pub struct PopplerConverter {
+    pdftotext: Option<PathBuf>,
+    pdftohtml: Option<PathBuf>,
+}
+
+impl PopplerConverter {
+    pub fn detect() -> Self {
+        Self {
+            pdftotext: find_in_path("pdftotext"),
+            pdftohtml: find_in_path("pdftohtml"),
+        }
+    }
+}
+
+impl Converter for PopplerConverter {
+    fn id(&self) -> &'static str {
+        "poppler"
+    }
+
+    fn description(&self) -> &'static str {
+        "External lossless multi-page PDF text/HTML extractor (pdftotext / pdftohtml)"
+    }
+
+    fn is_available(&self) -> bool {
+        self.pdftotext.is_some() || self.pdftohtml.is_some()
+    }
+
+    fn max_concurrency(&self) -> usize {
+        2
+    }
+
+    fn edges(&self) -> &[ConversionEdge] {
+        POPPLER_EDGES
+    }
+
+    fn convert(&self, ctx: &ConversionContext<'_>) -> Result<Vec<PathBuf>, ConversionError> {
+        match ctx.to {
+            "txt" => {
+                let bin = self.pdftotext.as_ref().ok_or_else(|| {
+                    ConversionError::EngineUnavailable {
+                        engine: "pdftotext".into(),
+                    }
+                })?;
+                let args = vec![
+                    "-layout".into(),
+                    ctx.input.to_string_lossy().into_owned(),
+                    ctx.output.to_string_lossy().into_owned(),
+                ];
+                run_cmd(bin, &args)?;
+                Ok(vec![ctx.output.clone()])
+            }
+            "html" => {
+                let bin = self.pdftohtml.as_ref().ok_or_else(|| {
+                    ConversionError::EngineUnavailable {
+                        engine: "pdftohtml".into(),
+                    }
+                })?;
+                let args = vec![
+                    "-s".into(),
+                    "-noframes".into(),
+                    ctx.input.to_string_lossy().into_owned(),
+                    ctx.output.to_string_lossy().into_owned(),
+                ];
+                run_cmd(bin, &args)?;
+                Ok(vec![ctx.output.clone()])
+            }
+            other => Err(ConversionError::Unsupported(format!(
+                "poppler cannot convert pdf to '{other}'"
+            ))),
+        }
     }
 }
 
@@ -284,11 +381,11 @@ impl Converter for GhostscriptConverter {
 // --- Tesseract OCR ---
 
 const TESS_EDGES: &[ConversionEdge] = &[
-    ConversionEdge::new("png", "txt", 28),
-    ConversionEdge::new("jpg", "txt", 28),
-    ConversionEdge::new("tiff", "txt", 28),
-    ConversionEdge::new("bmp", "txt", 28),
-    ConversionEdge::new("webp", "txt", 28),
+    ConversionEdge::new("png", "txt", 40),
+    ConversionEdge::new("jpg", "txt", 40),
+    ConversionEdge::new("tiff", "txt", 40),
+    ConversionEdge::new("bmp", "txt", 40),
+    ConversionEdge::new("webp", "txt", 40),
     ConversionEdge::with_flags("png", "pdf", 25, EdgeFlags::OCR),
     ConversionEdge::with_flags("jpg", "pdf", 25, EdgeFlags::OCR),
     ConversionEdge::with_flags("tiff", "pdf", 25, EdgeFlags::OCR),

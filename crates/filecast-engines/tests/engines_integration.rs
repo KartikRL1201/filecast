@@ -554,3 +554,48 @@ fn containers_kra_and_kmz_multi_hop() {
     assert!(o.error.is_none(), "kmz->geojson failed: {:?}", o.error);
     assert!(fs::read_to_string(&o.outputs[0]).unwrap().contains("Base"));
 }
+
+#[test]
+fn pdf_converts_directly_to_docx_txt_html_and_pptx() {
+    let dir = tempfile::tempdir().unwrap();
+    let pdf = dir.path().join("report.pdf");
+    write_test_pdf(&pdf, "Hello Real PDF");
+
+    let registry = EngineRegistry::with_defaults();
+    if registry.by_id("poppler").is_some_and(|e| e.is_available()) {
+        for fmt in ["txt", "html"] {
+            let r = registry.execute_job(
+                &JobRequest {
+                    inputs: vec![pdf.clone()],
+                    target_format: fmt.into(),
+                    options: ConversionOptions::default(),
+                    output: OutputRule::default(),
+                },
+                &[],
+            );
+            let o = &r.outcomes[0];
+            assert!(o.error.is_none(), "pdf->{fmt} failed: {:?}", o.error);
+            assert!(o.route[0].contains("poppler"), "expected poppler, got {:?}", o.route);
+            assert!(fs::read_to_string(&o.outputs[0]).unwrap().contains("Hello Real PDF"));
+        }
+    }
+
+    if registry.by_id("libreoffice").is_some_and(|e| e.is_available()) {
+        for fmt in ["docx", "odt", "pptx"] {
+            let r = registry.execute_job(
+                &JobRequest {
+                    inputs: vec![pdf.clone()],
+                    target_format: fmt.into(),
+                    options: ConversionOptions::default(),
+                    output: OutputRule::default(),
+                },
+                &[],
+            );
+            let o = &r.outcomes[0];
+            assert!(o.error.is_none(), "pdf->{fmt} failed: {:?}", o.error);
+            assert_eq!(o.route.len(), 1, "expected direct 1-hop route, got {:?}", o.route);
+            assert!(o.route[0].contains("libreoffice"), "expected libreoffice, got {:?}", o.route);
+            assert!(o.outputs[0].exists());
+        }
+    }
+}
