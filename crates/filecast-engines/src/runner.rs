@@ -1,4 +1,5 @@
 use crate::archive::ArchiveConverter;
+use crate::containers::ContainerConverter;
 use crate::data::DataConverter;
 use crate::external::{FfmpegConverter, MagickConverter, SevenZipConverter};
 use crate::external_extra::{
@@ -11,6 +12,7 @@ use crate::installer::find_managed_binary;
 use crate::model3d::Model3dConverter;
 use crate::palettes::PaletteConverter;
 use crate::pdf_lopdf::{PdfLopdfConverter, merge_pdfs};
+use crate::records::RecordsConverter;
 use crate::subtitles::SubtitleConverter;
 use crate::svg::SvgResvgConverter;
 use crate::text::TextConverter;
@@ -85,7 +87,9 @@ impl EngineRegistry {
             Arc::new(ImageRsConverter::new()),
             Arc::new(SvgResvgConverter::new()),
             Arc::new(ArchiveConverter::new()),
+            Arc::new(ContainerConverter::new()),
             Arc::new(DataConverter::new()),
+            Arc::new(RecordsConverter::new()),
             Arc::new(GeoConverter::new()),
             Arc::new(Model3dConverter::new()),
             Arc::new(PaletteConverter::new()),

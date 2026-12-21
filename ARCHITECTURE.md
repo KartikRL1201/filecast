@@ -1,278 +1,181 @@
 # FileCast Architecture
 
-> **Status:** Design blueprint (pre-implementation). All crate names, protocols, and paths below describe the planned system.
+FileCast is a Linux-first, offline, drag-to-donut file converter written in Rust. Its primary engineering constraint is **< 10 MB idle RSS** while delivering instant radial menu latency and scaling toward full parity with [Filee](https://github.com/KnifeLemon/Filee)'s 343 format IDs.
 
-FileCast is a Linux-first, offline, drag-to-donut file converter written in Rust. Its primary engineering constraint is **< 10 MB idle RSS** (targeting **1.5–3 MB**) while opening the radial donut menu instantaneously and scaling over time toward parity with [Filee](https://github.com/KnifeLemon/Filee)'s 270+ formats.
+**Current measured state (x86_64 Linux, KDE Plasma 6 Wayland):**
+- `filecastd` idle RSS: **`3.82 MB`** (`3820 kB`, 2 threads)
+- `filecast-donut` live Wayland RSS: **`7.10 MB`** (`7104 kB`, 1 thread, **0 MB** when closed)
+- Cold donut render latency: **`6.98 ms`** (360×360 ARGB frame)
+- Format coverage: **`280 / 343`** Filee IDs (**81.6%**), **`23` engines** (**17 ready** on target machine), **`3,876` declared edges**
+- Test suite: **`38 / 38` passing**, zero warnings
 
 ---
 
-## 1. Core Architectural Principle
+## 1. Core Design Principle
 
-**Never link a GPU context or heavy UI toolkit into the always-on process.**
+**Never link a GPU context, async runtime, codec suite, or heavy UI toolkit into the always-on daemon.**
 
-A Vulkan, OpenGL, EGL, `wgpu`, GTK, Qt, or Skia runtime alone typically holds **25–150 MB** of resident memory (driver buffers, shader caches, Mesa allocations, font/theme heaps) even when no window is visible. Similarly, running heavy image/PDF/video decoding inside the daemon permanently fragments and bloats its heap.
+Vulkan, OpenGL, EGL, `wgpu`, GTK, Qt, and Skia/C++ allocate **25–150 MB** of resident memory just sitting idle. Decoding large images, PDFs, or videos inside the daemon also permanently fragments its heap.
 
-FileCast solves both problems by splitting responsibilities into small, focused processes:
+FileCast isolates responsibilities into separate, lean processes:
 
 ```mermaid
 flowchart LR
-    subgraph Idle["Always-On (~1.5–3 MB RSS)"]
-        D["filecastd\n(event loop + job scheduler)"]
-        IPC["Unix socket\n$XDG_RUNTIME_DIR/filecast.sock"]
-        Tray["D-Bus StatusNotifierItem\n(pure zbus, no GTK)"]
-        Watch["inotify watch folders"]
-        Trig["Trigger adapter\n(evdev/libinput, X11, portal, ext)"]
+    subgraph Idle["Always-On: filecastd (~3.8 MB RSS, 1.4 MB binary)"]
+        D["filecastd\n(flock + poll + config)"]
+        IPC["Unix socket (0600)\n$XDG_RUNTIME_DIR/filecast.sock"]
+        Evdev["evdev drag listener\n(rustix::event::poll + XKB remap)"]
+        Watch["Optional watch folders\n(0 threads if unconfigured)"]
         D --- IPC
-        D --- Tray
+        D --- Evdev
         D --- Watch
-        D --- Trig
     end
 
-    subgraph OnDemand["On-Demand (0 MB When Idle)"]
-        Donut["filecast-donut\n(tiny-skia + wl_shm / x11rb\n~4–8 MB peak)"]
-        Worker["filecast-worker / filecast CLI\n(exits after job)"]
-        Settings["filecast-settings\n(future separate GUI)"]
+    subgraph OnDemand["On-Demand (0 MB When Closed)"]
+        Donut["filecast-donut (2.2 MB)\ntiny-skia + ab_glyph + xkbcommon\nwl_shm / x11rb (~7.1 MB peak)"]
+        Worker["filecast worker (8.1 MB)\nshort-lived conversion process"]
     end
 
-    Ext["Optional external engines\nffmpeg, magick, 7z, libreoffice,\npandoc, ghostscript, calibre, tesseract"]
+    Ext["Optional external engines\nffmpeg, magick, libreoffice, gs,\ntesseract, pandoc, calibre, rhwp,\nweasyprint, exiftool, 7z"]
 
-    Trig -- "gesture / shortcut" --> D
-    D -- "spawn / message" --> Donut
-    Donut -- "chosen preset + files" --> IPC
-    D -- "spawn job" --> Worker
+    Evdev -- "Ctrl+drag" --> D
+    CLI["filecast CLI / Dolphin menu"] --> IPC
+    D -- "spawn --json" --> Donut
+    Donut -- "selected preset JSON" --> D
+    D -- "spawn worker (stdin JSON)" --> Worker
     Worker -- "optional exec" --> Ext
-    CLI["filecast CLI / Dolphin / Yazi"] --> IPC
-    D -- "progress events" --> Donut
+    D -- "notify-send + history.jsonl" --> User["Desktop / History"]
 ```
 
-### Memory Budget
+### Measured Memory & Binary Budget
 
-| Process | Lifecycle | Target RSS | Design Reason |
-|---|---|---|---|
-| `filecastd` | Always running | **1.5–3 MB** | Pure Rust, single-thread event loop, no GUI/GPU libs, no image/PDF codecs linked |
-| `filecast-donut` | Only while open | **4–8 MB peak** | CPU-rendered 400×400 ARGB shared-memory buffer (**640 KB**) via `tiny-skia` + `fontdue` |
-| `filecast-worker` | Per conversion batch | Task-dependent | Process exit returns 100% of allocated heap to the OS immediately |
-| `filecast-settings` | Only while open | **0 MB idle** | Separate binary; never linked into `filecastd` |
-| External engines | Only when invoked | **0 MB idle** | Discovered on `$PATH` / engine dir and spawned on demand |
+| Binary | Role | Release Size | Linked Shared Libs (`ldd`) | RSS |
+|---|---|---|---|---|
+| `filecastd` | Always-on daemon | **1.4 MB** | `libc`, `libgcc_s` | **3.82 MB** idle |
+| `filecast-donut` | On-demand radial overlay | **2.2 MB** | `libc`, `libm`, `libgcc_s`, `libxkbcommon` | **7.10 MB** open / **0 MB** closed |
+| `filecast` | CLI & short-lived worker | **8.1 MB** | `libc`, `libm`, `libgcc_s` | Exits immediately after job |
+| External engines | Optional heavy tools | — | System / `~/.local/share/filecast/engines/` | **0 MB** when idle |
+
+> **Why `ab_glyph` instead of `fontdue`:** During benchmarking, `fontdue` eagerly compiled all ~6,000 glyph outlines of `DejaVuSans-Bold.ttf`, pushing `filecast-donut` to **24.3 MB RSS**. Switching to lazy `ab_glyph` cut live Wayland RSS nearly **4×** down to **6.06 MB** (and **7.10 MB** after adding `xkbcommon`).
 
 ---
 
-## 2. Workspace Layout & Dependency Boundaries
-
-Strict crate separation guarantees `filecastd` never accidentally pulls in rendering, codec, or GUI dependencies.
+## 2. Workspace Layout
 
 ```text
 filecast/
-├── Cargo.toml                  # workspace + release profile (LTO, strip, panic=abort where safe)
+├── Cargo.toml                         # workspace + thin-LTO stripped release profile
+├── config/default.toml                # built-in presets, donut profiles, engine priority (embedded)
 ├── crates/
-│   ├── filecast-core/          # pure library: formats, magic bytes, Dijkstra planner, presets, profiles, output resolver, donut math
-│   ├── filecast-engines/       # Converter trait, built-in Rust engines, external engine adapters
-│   ├── filecast-platform/      # Linux specifics: XDG dirs, freedesktop Trash, IPC framing, D-Bus tray, compositor detection
-│   ├── filecast-donut/         # CPU-rendered radial menu binary (Wayland wl_shm + X11 x11rb)
-│   ├── filecast-cli/           # CLI + worker entrypoint (`convert`, `routes`, `engines`, `show`, `watch`, `worker`)
-│   └── filecastd/              # tiny idle daemon (socket IPC, triggers, watch folders, tray, scheduler)
-├── integrations/
-│   ├── kde/                    # KWin 6 placement script + Dolphin ServiceMenu (.desktop)
-│   ├── gnome/                  # GNOME Shell pointer extension (future)
-│   ├── hyprland/               # window rule snippet (future)
-│   ├── yazi/                   # Yazi plugin (future)
-│   └── systemd/                # user service unit (filecastd.service)
-└── config/
-    └── default.toml            # built-in donut profiles & presets (compiled in as fallback)
+│   ├── filecast-core/                 # pure zero-OS library
+│   │   ├── formats.rs                 # 280+ formats, compound extensions, magic-byte sniffing
+│   │   ├── planner.rs                 # bounded Dijkstra RoutePlanner (MAX_STEPS = 3)
+│   │   ├── presets.rs                 # Preset, OutputRule, ToolbarProfile, profile selector
+│   │   ├── output.rs                  # OutputPathResolver, collision handling, rollback
+│   │   ├── donut_math.rs              # pure arc math, hit-testing, flip curve
+│   │   ├── config.rs                  # TOML loader, WatchRule, group sanitization
+│   │   └── job.rs                     # Converter trait, JobRequest/JobResult JSON protocol
+│   ├── filecast-engines/              # built-in Rust converters + external engine adapters
+│   │   ├── image_rs.rs                # image crate (13 read / 11 write formats + transforms)
+│   │   ├── svg.rs                     # resvg + tiny-skia (SVG/SVGZ -> PNG)
+│   │   ├── archive.rs                 # zip, tar, tar.gz, tar.zst, gz, zst, cbz (zip-slip safe)
+│   │   ├── containers.rs              # KRA, KMZ, LIVP, ZIP/TAR-backed packages
+│   │   ├── data.rs                    # JSON, JSONL, YAML, TOML, CSV, XML
+│   │   ├── records.rs                 # VCF, ICS, EML, HAR, FASTA/NEXUS/PHYLIP, Obsidian Canvas
+│   │   ├── geo.rs                     # GeoJSON, GPX, KML, CSV
+│   │   ├── model3d.rs                 # OBJ, STL (ASCII & binary), PLY
+│   │   ├── palettes.rs                # GPL, ACT, PAL -> JSON/TXT/SVG
+│   │   ├── subtitles.rs               # SRT, VTT, ASS, SSA, LRC, TXT (BOM-safe)
+│   │   ├── text.rs                    # Markdown / TXT -> HTML (pulldown-cmark)
+│   │   ├── pdf_lopdf.rs               # PDF merge & split (lopdf)
+│   │   ├── external.rs                # ffmpeg, magick, 7z
+│   │   ├── external_extra.rs          # libreoffice, ghostscript, tesseract, pandoc, calibre, rhwp, weasyprint, exiftool
+│   │   ├── installer.rs               # pinned SHA-256 Linux x64 downloader (curl + sha256sum + tar)
+│   │   └── runner.rs                  # EngineRegistry, managed-bin lookup, work dir (0700), executor
+│   ├── filecast-platform/             # Linux OS layer
+│   │   ├── paths.rs                   # XDG dirs + 0700 private dir helper
+│   │   ├── ipc.rs                     # newline-delimited JSON over Unix socket
+│   │   ├── trash.rs                   # pure-Rust freedesktop Trash + .trashinfo
+│   │   └── history.rs                 # bounded 200-entry JSONL conversion history
+│   ├── filecast-donut/                # standalone CPU-rendered radial menu
+│   │   ├── app.rs                     # state machine, smart slice filtering, URI list parser
+│   │   ├── renderer.rs                # tiny-skia + ab_glyph + RadialGradient shadow + sub-labels
+│   │   ├── wayland.rs                 # wl_shm (memfd) + xdg_shell + wl_data_device + xkbcommon
+│   │   └── x11.rs                     # x11rb override-redirect ARGB + XDND v5 + logical keysyms
+│   ├── filecast-cli/                  # `filecast` CLI + hidden `worker` subcommand
+│   └── filecastd/                     # tiny background daemon
+│       ├── main.rs                    # flock, socket server, job spawning, notify-send, stale cleanup
+│       ├── evdev_trigger.rs           # poll-based Ctrl+drag listener + XKB modifier remaps
+│       └── watch.rs                   # optional settle-checked folder watcher
+└── integrations/
+    ├── kde/                           # KWin 6 script, Dolphin ServiceMenu (0755), install.sh
+    └── systemd/filecastd.service      # user autostart unit
 ```
 
-### Dependency Rules
-- `filecast-core` has **zero OS/GUI/subprocess dependencies** (100% unit-testable).
-- `filecastd` depends **only** on `filecast-core` (metadata/profiles/config) and `filecast-platform`. It must **not** depend on `filecast-engines` codec crates or `tiny-skia`.
-- `filecast-donut` depends on `filecast-core` (`donut_math`, profiles) and rendering/display crates (`tiny-skia`, `fontdue`, `wayland-client`, `x11rb`). It never runs conversions itself.
-- `filecast-cli` hosts both the user-facing CLI and the hidden `worker` subcommand so users only install two main binaries (`filecastd`, `filecast`, plus `filecast-donut`).
+### Dependency Boundaries
+- `filecast-core` has **zero** OS, display, or codec dependencies.
+- `filecastd` depends **only** on `filecast-core` and `filecast-platform` — it never links `tiny-skia`, `image`, `resvg`, or `lopdf`.
+- `filecast-donut` never links conversion codecs; it outputs selected preset metadata as JSON to stdout.
 
 ---
 
-## 3. Core Domain Design (`filecast-core`)
+## 3. Core Engine & Routing (`filecast-core`, `filecast-engines`)
 
-Inspired by the cleanest parts of Filee's `Filee.Core`:
+### 3.1 Format Detection
+Two-stage detection in `formats.rs`:
+1. Leading magic-byte sniffing (PNG, JPEG, WebP, GIF, BMP, TIFF, ICO, QOI, PDF, FLAC, OGG, MP3, MKV, MP4/AVIF/HEIC/M4A/MOV, 7Z, ZST, GZ, PSD, ZIP, TAR).
+2. Extension refinement for wrapper containers (so `.docx`, `.pptx`, `.epub`, `.kra`, `.kmz`, `.livp`, `.tar.gz`, `.webm`, `.opus`, etc. retain their exact format ID).
 
-### 3.1 Format Registry & Detection
-- Static table of `FileFormat` entries: `id`, `display_name`, `category`, `extensions`, `writable`.
-- Categories match Filee's taxonomy: `Image`, `Vector`, `Pdf`, `Document`, `Spreadsheet`, `Presentation`, `Hwp`, `Text`, `Ebook`, `Video`, `Audio`, `Subtitle`, `Archive`, `Cad`, `Font`, `Data`, `Model3D`, `Geo`.
-- **Two-stage detection**:
-  1. Magic-byte sniffing (file signature) for known binary headers so misnamed or extensionless files still route correctly (e.g., WebP saved as `.jpg`).
-  2. Extension lookup fallback, plus archive/container peeking where needed.
+### 3.2 Bounded Dijkstra `RoutePlanner`
+- Converters declare weighted `ConversionEdge`s with optional flags (`DIRECT_ONLY`, `IMAGE_SOURCES_ONLY`, `FRAME_SEQUENCE`, `METADATA_ONLY`, `OCR`).
+- Hard cap: **`MAX_STEPS = 3`**.
+- Engine priority adds a small tie-breaker penalty (`0..=9`) so preferred engines win ties without forcing longer chains.
+- Examples of unlocked automatic routes:
+  - `pptx → pdf (libreoffice) → png (ghostscript)`
+  - `svg → png (svg-resvg) → ico (image-rs)`
+  - `gpl → svg (palettes-rs) → png (svg-resvg)`
+  - `kmz → kml (containers-rs) → geojson (geo-rs)`
+  - `canvas → svg (records-rs) → png (svg-resvg)`
 
-### 3.2 Weighted Conversion Graph & Route Planner
-Converters declare directed `ConversionEdge`s rather than hardcoding every pair:
-
-```rust
-pub struct ConversionEdge {
-    pub from: FormatId,
-    pub to: FormatId,
-    pub cost: u16,
-    pub flags: EdgeFlags, // DIRECT_ONLY, IMAGE_SOURCES_ONLY, FRAME_SEQUENCE, METADATA_ONLY, OCR, ...
-}
-```
-
-- **Algorithm:** Dijkstra's shortest path with a hard cap of **`MAX_STEPS = 3`** (longer chains are almost always slow and lossy).
-- **Engine priority:** adds a small penalty (`0..9`) per step based on user preference, breaking ties without forcing longer routes.
-- **Special constraints:**
-  - `DIRECT_ONLY`: edge may only be used as a 1-hop route (never an intermediate step).
-  - `IMAGE_SOURCES_ONLY`: prevents nonsensical chains (e.g., tracing only starts from raster images).
-  - `METADATA_ONLY`: must be a single self-edge (`fmt -> fmt`) so metadata edits never re-encode media.
-  - Envelopes (e.g., signed `.p7m`): unwrapped first, then planned from the inner format.
-- Adding a new converter automatically unlocks new multi-hop routes without modifying the planner.
-
-### 3.3 Profiles, Presets & Two-Face Donuts
-- **Preset:** target format + options (quality, resize/DPI, video codec/speed, output rule) or an interactive action/combine action (merge PDF, pack ZIP, etc.).
-- **Toolbar Profile:** matches a set of extensions/categories (normal profile when every dragged file matches; mixed-selection profile when files span multiple types).
-- Each profile has **two faces**: `front_presets` and `back_presets`. Pressing `Tab` or turning the mouse wheel flips the ring to secondary formats and tools.
-- **Group slices:** a single slice can fan out up to 6 actions (no nested groups).
-
-### 3.4 Output Path Resolution & Safety
-- Supports naming templates (`{name}`, `{ext}`, `{date}`), fixed/relative subfolders, and conflict policies (`rename`, `skip`, `overwrite`).
-- **Source protection:** never overwrites the input file directly while converting.
-- **Replace original (opt-in):** writes to a temporary sibling file → moves the original to the freedesktop Trash (never hard-deletes) → atomically renames the new file into place. If trashing fails, both files remain untouched with an error notice.
-- **Job cleanup:** each job reserves its output paths. On failure or cancellation, only paths uniquely created by that job are deleted, and empty folders created by the job are removed.
-
-### 3.5 Pure Donut Geometry (`donut_math`)
-- Inner/outer radii, slice arc computation, gap padding, label placement, hub cancel zone, group fan-out geometry, and `(x, y) → SliceHit` hit-testing.
-- Kept completely independent of Wayland/X11/`tiny-skia` so edge cases are unit-tested without a display server.
+### 3.3 Output Safety & External Engines
+- `OutputPathResolver` supports templates (`{name}.{ext}`), `next_to_source` / `subfolder` / `fixed`, and `rename` / `skip` / `overwrite`.
+- Never writes directly over the source file. On failure, `rollback()` deletes only paths uniquely created by that job.
+- Intermediate multi-hop files live in `~/.cache/filecast/work/` (mode **`0700`**). Stale folders >24h old are pruned on daemon startup.
+- LibreOffice runs with an isolated temporary `-env:UserInstallation=file://...` profile so headless conversions never collide with open GUI windows.
+- `installer.rs` fetches optional Linux x86_64 engines (`7z`, `rhwp`, `pandoc`, `exiftool`, `calibre`) using system `curl`, `sha256sum`, and `tar` with pinned SHA-256 verification matching Filee's `engines.json`.
 
 ---
 
-## 4. Conversion Engine Strategy (`filecast-engines`)
+## 4. Donut Overlay & Input Handling (`filecast-donut`)
 
-Every converter implements a single trait:
-
-```rust
-pub trait Converter: Send + Sync {
-    fn id(&self) -> &'static str;
-    fn is_available(&self) -> bool;
-    fn edges(&self) -> &[ConversionEdge];
-    fn convert(&self, ctx: &ConversionContext<'_>) -> Result<Vec<PathBuf>, ConvertError>;
-}
-```
-
-### Tiered Format Strategy (Path to 270+ Formats)
-
-| Tier | Description | Examples | Idle Cost |
-|---|---|---|---|
-| **Tier 1 — Built-in Rust** | Compiled into `filecast-worker` / CLI; fast, offline, zero extra installs | Images (`image`, `webp`, `ravif`, `jxl-oxide`), SVG (`resvg`/`usvg` + `tiny-skia`), Archives (`zip`, `tar`, `flate2`, `zstd`, `bzip2`, `xz2`), Data (`serde_json`, `serde_yaml`, `toml`, `csv`, `quick-xml`), Text (`pulldown-cmark`, later `typst`), basic PDF (`lopdf`/`pdf-writer`) | **0 MB** in `filecastd` |
-| **Tier 2 — External Engines** | Discovered on `$PATH` or managed in `~/.local/share/filecast/engines/`; spawned per job | `ffmpeg` (video/audio/GIF), `magick` / `vips` (HEIC, PSD, RAW, OpenEXR, DICOM), `7z` (7Z, RAR, ISO, CAB, DMG), `libreoffice` (Office/ODF/RTF/Keynote/Pages), `pandoc` (markup/LaTeX/DOCX/EPUB), `ghostscript` (PDF/A, EPS/PS, compress), `calibre` (e-books), `tesseract` (OCR), `rhwp` (HWP/HWPX) | **0 MB** when unused |
-| **Tier 3 — Specialized Readers** | Added incrementally as pure Rust modules or tiny helper tools | Subtitles, MIDI, fonts, CAD (DXF/DWG), 3D (glTF/STL/OBJ/PLY), geospatial (GeoJSON/KML/GPX/Shapefile), palettes, email (EML/MSG) | **0 MB** in `filecastd` |
-
-Each engine declares a **concurrency limit** (e.g., `ffmpeg`: 1–2, `image`: CPU cores, `libreoffice`: 1 serialized instance) enforced by `filecastd`'s scheduler.
+- **Rendering:** CPU-only `tiny-skia` into a single premultiplied ARGB buffer (`360×360×4` bytes ≈ **518 KB**), with a smooth `RadialGradient` shadow, translucent dark-glass sectors, indigo hover highlight, group markers, progress ring arc, and category sub-labels (`IMAGE`, `DOC`, `SLIDES`, `SHEET`, `EBOOK`, `VIDEO`, `AUDIO`, `SUBTITLE`, `GEO`, `3D`, `PALETTE`, `DATA`, `ARCHIVE`, `MERGE`, `SPLIT`, `UNPACK`).
+- **Smart slice filtering:** automatically hides redundant same-format slices (e.g., no `PNG` slice when converting a `.png`) and hides `Merge PDF` for single-file selections.
+- **Logical keyboard dispatch (never physical scancodes):**
+  - **Wayland (`wayland.rs`):** binds `wl_seat` v7 and maps the compositor's keymap fd with **`MAP_PRIVATE`** via `xkbcommon::xkb::Keymap::new_from_fd` (required by `wl_keyboard` v7+), forwarding `Modifiers` so `caps:swapescape`, `caps:escape`, `Shift+Tab`, and alternate layouts all resolve cleanly to logical `Escape`, `Tab`/`ISO_Left_Tab`, and `Return`/`KP_Enter`.
+  - **X11 (`x11.rs`):** resolves logical keysyms via `get_keyboard_mapping`.
+  - **Dismissal:** closes immediately on logical `Esc`, right-click, center-hub click, clicking outside, losing `xdg_toplevel::State::Activated`, or losing keyboard focus (`wl_keyboard::Event::Leave` / X11 `FocusOut`) in click mode.
+- **Drag-and-drop:** supports `wl_data_device` (`text/uri-list`) on Wayland and XDND v5 on X11.
 
 ---
 
-## 5. Donut Menu Overlay (`filecast-donut`)
+## 5. Daemon, IPC & KDE Integration (`filecastd`, `integrations/`)
 
-- **Rendering:** CPU-only with `tiny-skia` into a single premultiplied ARGB buffer (`400×400×4` bytes ≈ **640 KB**, scaled cleanly for HiDPI). Text uses `fontdue` (or `ab_glyph`) with a single compact UI font (loaded on demand or embedded subset).
-- **No child widgets:** the entire ring, slice borders, labels, icons, group chevrons, center hub hint, hover glow, and progress ring are painted directly into the buffer.
-- **Animation:** lightweight spring interpolation for open/hover/flip (horizontal flip curve swapping faces edge-on at 50% so hit-testing always matches the visible face). Respects `reduce_motion = true`.
-- **Two interaction modes:**
-  1. **Drag mode:** opens *before* files are known; first drag-enter delivers URIs (`text/uri-list`, later `text/x-moz-url` for browser drags). Release on a slice selects the preset; release in the hub or outside cancels.
-  2. **Click/selection mode:** opens with pre-supplied paths (from Dolphin ServiceMenu, hotkey, CLI, or Yazi); clicking a slice triggers conversion.
-- **Display backends:**
-  - **Wayland:** `wayland-client` + `zwlr_layer_shell_v1` (where supported) / `xdg_shell` + `wl_shm` + `wl_data_device` for drag-and-drop.
-  - **X11 / XWayland:** `x11rb` override-redirect transparent window (32-bit ARGB visual) + XDND protocol.
-
----
-
-## 6. Linux Desktop Integration & Global Triggers
-
-Wayland intentionally forbids applications from sniffing global input or placing windows at arbitrary cursor coordinates. FileCast uses a clean `TriggerBackend` + placement strategy per desktop:
-
-| Environment | Global Drag Gesture | Donut Positioning | Extra Permission Needed |
-|---|---|---|---|
-| **KDE Plasma 6 (Wayland)** | `evdev`/`libinput` gesture state machine (modifier + drag threshold + late-modifier support) | Tiny KWin 6 script matching window class/title → centers on `workspace.cursorPos`, pins to current Activity & desktop, sets `keepAbove` | `input` group *(opt-in)* |
-| **X11 / XWayland** | XInput2 / XRecord listener | Native override-redirect window at cursor | None |
-| **GNOME (Wayland)** *(planned)* | Companion GNOME Shell extension over `$XDG_RUNTIME_DIR/filecast-gnome/pointer.sock` | Extension places menu once per open | None (no `input` group) |
-| **Hyprland** *(planned)* | `evdev`/`libinput` or compositor bind | Window rule (`move cursor_x cursor_y`, `float`, no border/shadow/blur) | `input` group for drag |
-| **Universal Fallbacks** | Dolphin ServiceMenu, Nautilus script, Thunar action, Yazi plugin, `xdg-desktop-portal` GlobalShortcuts, CLI | Compositor default / KWin script | None |
-
-### Gesture State Machine
-- Tracks modifier state (`Ctrl`, `Shift`, `Alt`, or combo), button down, drag distance past threshold, and optional `allow_late_modifier`.
-- Respects pause toggle, lock-screen state (resets stuck modifiers on unlock), and excluded apps (where compositor reports active window).
-- On X11/KDE drag mode, listens for `Tab` / wheel flips without stealing focus from the file manager's drag operation.
+- **Single instance:** `flock(LOCK_EX | LOCK_NB)` on `$XDG_RUNTIME_DIR/filecast.lock`.
+- **IPC socket:** newline-delimited JSON on `$XDG_RUNTIME_DIR/filecast.sock` (mode **`0600`**). Commands: `ping`, `status`, `show_donut`, `start_job`, `toggle_pause`, `set_paused`, `reload_config`, `shutdown`.
+- **Global drag trigger (`evdev_trigger.rs`):** pure-Rust Linux `input_event` reader using `rustix::event::poll` (0.0% idle CPU, zero C `libinput` dependency). Reads `XKB_DEFAULT_OPTIONS` / KDE's `~/.config/kxkbrc` to remap swapped modifiers (`ctrl:swapcaps`, `ctrl:nocaps`, `caps:ctrl_modifier`, `ctrl:rctrl_ralt`, `altwin:swap_alt_win`, `altwin:swap_lalt_lwin`) logically.
+- **Watch folders (`watch.rs`):** optional polling watcher spawned **only** when `[[watch]]` rules exist in `config.toml`; waits for size/mtime to settle before firing.
+- **History (`history.rs`):** bounded 200-entry JSONL log at `~/.local/share/filecast/history.jsonl`.
+- **KDE Plasma 6 integration:**
+  - KWin 6 script centers `filecast-donut` on `workspace.cursorPos`, removes borders (`noBorder = true`), pins to active Activity & desktop, sets `keepAbove = true`, and assigns `workspace.activeWindow = w` so logical `Esc`/`Tab` and click-outside work immediately.
+  - Dolphin ServiceMenu installed executable (`0755`) with absolute `Exec` path and `kbuildsycoca6 --noincremental` refresh.
+  - `systemd --user` unit (`filecastd.service`) for automatic login startup.
 
 ---
 
-## 7. Daemon, IPC & Security (`filecastd`, `filecast-platform`)
+## 6. Remaining Roadmap
 
-- **Event loop:** lightweight single-threaded readiness loop (`calloop` or `polling` — **not** a multi-threaded Tokio pool, avoiding idle thread stacks and runtime overhead).
-- **Single instance:** lock file at `$XDG_RUNTIME_DIR/filecast.lock`.
-- **IPC socket:** newline-delimited JSON messages over Unix domain socket `$XDG_RUNTIME_DIR/filecast.sock` (mode `0600`):
-  - `ShowDonut { files, face, anchor }`
-  - `StartJob { files, preset_id, source }`
-  - `CancelJob { job_id }`
-  - `JobProgress { job_id, fraction, completed, total, status }`
-  - `TogglePause`, `ReloadConfig`, `Ping`, `Shutdown`
-- **System tray:** pure D-Bus `StatusNotifierItem` via `zbus` (no GTK/AppIndicator dependency). Menu: *Pause / Resume*, *Reload Config*, *Open Config*, *Quit*.
-- **Work directory:** `~/.cache/filecast/` with mode **`0700`** (avoiding world-readable `/tmp`). Stale temp folders older than 24h are cleaned on startup.
-- **Browser drops (later phase):** downloads enforce http/https only, redirect cap (5, no HTTPS→HTTP downgrade), size/timeout caps, magic-byte extension checking, executable blocking, and default local-network/loopback blocking (SSRF guard).
-- **Watch folders:** Linux `inotify` (via `notify` crate or direct `inotify`), with debounce until file writes settle before spawning a worker.
-
----
-
-## 8. Configuration & Future Settings UI
-
-To stay under 10 MB idle without blocking early development on UI boilerplate:
-
-- **Now (v0.1–v0.3):** all settings, donut profiles, presets, engine priority, triggers, and watch folders live in one readable config file: `~/.config/filecast/config.toml` (with compiled-in defaults if missing). `filecastd` reloads it on command or file change.
-- **Later:** a separate graphical app (`filecast-settings`) will read and write the exact same `config.toml`. Because it is its own program that exits when closed, it adds **0 MB** to background memory usage.
-
----
-
-## 9. Phased Implementation Roadmap
-
-### Phase 1 — Core & CLI Foundation
-- Set up Cargo workspace (`filecast-core`, `filecast-engines`, `filecast-cli`).
-- Format registry, magic-byte sniffing, Dijkstra `RoutePlanner`, presets/profiles, `OutputPathResolver`, `donut_math`, TOML config loader.
-- Tier 1 converters: images (`image` + `webp`), SVG (`resvg`), archives (`zip`, `tar.*`), data (`json`/`yaml`/`toml`/`csv`/`xml`), Markdown → HTML, basic PDF ops.
-- Tier 2 initial adapters: `ffmpeg`, `magick`, `7z`.
-- CLI commands: `convert`, `routes`, `engines`, `worker`.
-
-### Phase 2 — Donut Menu Overlay (`filecast-donut`)
-- `tiny-skia` + `fontdue` renderer with front/back flip, hover highlight, group fan-out, and progress ring.
-- Wayland backend (`wl_shm` + `wlr-layer-shell`/`xdg_shell` + `wl_data_device` drop).
-- X11 backend (`x11rb` + XDND drop).
-
-### Phase 3 — Daemon & KDE Plasma 6 Donut Experience
-- `filecastd` event loop, Unix socket IPC, single-instance lock, pure D-Bus tray icon, worker spawning & job queue.
-- KDE KWin 6 script (cursor centering, active Activity/desktop, `keepAbove`).
-- `evdev`/`libinput` Ctrl+drag trigger (plus opt-in docs for `input` group) and Dolphin ServiceMenu fallback.
-- Verify idle RSS **< 10 MB** and trigger latency **< 15 ms**.
-
-### Phase 4 — Broaden Format Parity & Reliability
-- Expand Tier 2 adapters: `libreoffice`, `pandoc`, `ghostscript`, `calibre`, `tesseract`, `rhwp`.
-- Add watch folders (`inotify`), bounded conversion history, and browser drag drops (with local-network safety guard).
-- Add X11 global gesture trigger (XInput2/XRecord).
-
-### Phase 5 — Ecosystem & Settings UI
-- GNOME Shell pointer extension, Hyprland rule, Yazi plugin, systemd user service, packaging (`.deb`, Arch `PKGBUILD`).
-- Separate on-demand `filecast-settings` GUI binary editing `config.toml`.
-- Expand Tier 3 formats toward full parity with Filee's 270+ format matrix.
-
----
-
-## 10. Verification & Performance Gates
-
-### Automated Tests
-- `cargo test --workspace` covering:
-  - Format detection & magic-byte sniffing.
-  - Dijkstra shortest/cheapest path, `MAX_STEPS = 3`, `DIRECT_ONLY`, `IMAGE_SOURCES_ONLY`, `METADATA_ONLY`, engine priority tie-breaking.
-  - Output path collision handling, never-overwrite-source invariant, atomic trash-replace semantics.
-  - Donut geometry hit-testing, hub cancel zone, face-flip consistency.
-  - Round-trip engine tests on small fixtures.
-
-### Memory & Latency Benchmarks
-- **Idle daemon RSS:** verify `VmRSS` / `Pss` via `/proc/$(pidof filecastd)/status` and `smem -k -P filecast` is **< 10 MB** (target **1.5–3 MB**).
-- **Post-load memory stability:** after 20+ large conversions (4K images + video transcode), `filecastd` RSS must remain within **±1 MB** of idle baseline.
-- **Donut menu peak RSS & latency:** verify peak `VmRSS` **< 10 MB** while visible, **0 MB** after close, and trigger-to-first-frame **< 15 ms**.
-
-### Manual Checklist (KDE Plasma 6 Wayland)
-- Hold `Ctrl` and drag single/mixed files in Dolphin → donut opens centered at cursor with only valid formats.
-- `Tab` / mouse wheel flips front ↔ back faces cleanly.
-- Releasing outside the ring or in the center hub cancels without modifying source files.
-- Plain drag without `Ctrl` keeps normal Dolphin move/copy behavior.
-- Locking/unlocking the screen does not leave modifier/drag state stuck.
+1. **Final ~18% niche formats:** fonts (`ttf`/`otf`/`woff`/`woff2`), CAD (`dxf`/`gerber`/`gcode`), proprietary/game 3D (`fbx`/`3ds`/`mdl`), game/astronomy textures (`vtf`/`blp`/`fits`/`hgt`/`cals`/`ilbm`/`pdn`), embroidery (`dst`/`jef`/`pes`), diagram readers (`drawio`/`xmind`), MIDI → MusicXML, AI upscale (`upscayl-bin`), Whisper captions (`whisper.cpp`).
+2. **Additional Linux desktop integrations:** GNOME Shell pointer extension (no `input` group), Hyprland window rules, Yazi plugin, Nautilus/Thunar actions, X11 XInput2 global trigger.
+3. **Pure D-Bus tray icon** (benchmarked to keep `filecastd` strictly < 10 MB RSS).
+4. **Distribution packaging:** `.deb`, Arch `PKGBUILD`, release tarballs.
+5. **Optional on-demand GUI settings app** editing the same `~/.config/filecast/config.toml` (**0 MB** when closed).

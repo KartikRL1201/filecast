@@ -128,6 +128,8 @@ impl FormatRegistry {
         FileFormat::new("psd", "PSD", FormatCategory::Image, &["psd"], true),
         FileFormat::new("psb", "PSB", FormatCategory::Image, &["psb"], true),
         FileFormat::new("xcf", "GIMP XCF", FormatCategory::Image, &["xcf"], false),
+        FileFormat::new("kra", "Krita (KRA)", FormatCategory::Image, &["kra", "kra~"], false),
+        FileFormat::new("livp", "Live Photo (LIVP)", FormatCategory::Image, &["livp"], false),
         FileFormat::new("dcm", "DICOM", FormatCategory::Image, &["dcm", "dicom"], false),
         FileFormat::new(
             "raw",
@@ -147,6 +149,11 @@ impl FormatRegistry {
         FileFormat::new("emf", "EMF", FormatCategory::Vector, &["emf"], true),
         FileFormat::new("wmf", "WMF", FormatCategory::Vector, &["wmf"], true),
         FileFormat::new("odg", "ODG", FormatCategory::Vector, &["odg"], true),
+        FileFormat::new("fodg", "FODG", FormatCategory::Vector, &["fodg"], true),
+        FileFormat::new("cdr", "CorelDRAW (CDR)", FormatCategory::Vector, &["cdr"], false),
+        FileFormat::new("cgm", "CGM", FormatCategory::Vector, &["cgm"], false),
+        FileFormat::new("vsd", "Visio (VSD/VSDX)", FormatCategory::Vector, &["vsd", "vsdx"], false),
+        FileFormat::new("canvas", "Obsidian Canvas", FormatCategory::Vector, &["canvas"], false),
         // PDF
         FileFormat::new("pdf", "PDF", FormatCategory::Pdf, &["pdf"], true),
         // Documents
@@ -156,8 +163,15 @@ impl FormatRegistry {
         FileFormat::new("fodt", "FODT", FormatCategory::Document, &["fodt"], true),
         FileFormat::new("ott", "OTT", FormatCategory::Document, &["ott"], true),
         FileFormat::new("docm", "Word (DOCM)", FormatCategory::Document, &["docm"], false),
+        FileFormat::new("dotm", "Word Template (DOTM)", FormatCategory::Document, &["dotm"], false),
         FileFormat::new("dotx", "Word Template (DOTX)", FormatCategory::Document, &["dotx"], false),
         FileFormat::new("dot", "Word Template (DOT)", FormatCategory::Document, &["dot"], false),
+        FileFormat::new("sdw", "StarWriter (SDW)", FormatCategory::Document, &["sdw"], false),
+        FileFormat::new("cwk", "ClarisWorks (CWK)", FormatCategory::Document, &["cwk"], false),
+        FileFormat::new("mcw", "MacWrite (MCW)", FormatCategory::Document, &["mcw"], false),
+        FileFormat::new("602", "T602 Document", FormatCategory::Document, &["602"], false),
+        FileFormat::new("psw", "Pocket Word (PSW)", FormatCategory::Document, &["psw"], false),
+        FileFormat::new("pub", "Publisher (PUB)", FormatCategory::Document, &["pub"], false),
         FileFormat::new("rtf", "RTF", FormatCategory::Document, &["rtf"], true),
         FileFormat::new("wps", "WPS Document", FormatCategory::Document, &["wps"], false),
         FileFormat::new("wpd", "WordPerfect", FormatCategory::Document, &["wpd"], false),
@@ -178,6 +192,7 @@ impl FormatRegistry {
         FileFormat::new("fods", "FODS", FormatCategory::Spreadsheet, &["fods"], true),
         FileFormat::new("tsv", "TSV", FormatCategory::Spreadsheet, &["tsv"], true),
         FileFormat::new("et", "WPS Spreadsheets", FormatCategory::Spreadsheet, &["et"], false),
+        FileFormat::new("sdc", "StarCalc (SDC)", FormatCategory::Spreadsheet, &["sdc"], false),
         FileFormat::new("numbers", "Apple Numbers", FormatCategory::Spreadsheet, &["numbers"], false),
         // Presentations
         FileFormat::new(
@@ -188,8 +203,12 @@ impl FormatRegistry {
             true,
         ),
         FileFormat::new("pptm", "PowerPoint (PPTM)", FormatCategory::Presentation, &["pptm"], false),
+        FileFormat::new("potm", "PowerPoint Template (POTM)", FormatCategory::Presentation, &["potm"], false),
         FileFormat::new("potx", "PowerPoint Template (POTX)", FormatCategory::Presentation, &["potx"], false),
+        FileFormat::new("ppsm", "PowerPoint Show (PPSM)", FormatCategory::Presentation, &["ppsm"], false),
         FileFormat::new("ppsx", "PowerPoint Show (PPSX)", FormatCategory::Presentation, &["ppsx"], false),
+        FileFormat::new("dps", "WPS Presentation (DPS)", FormatCategory::Presentation, &["dps"], false),
+        FileFormat::new("sda", "StarImpress (SDA)", FormatCategory::Presentation, &["sda"], false),
         FileFormat::new("ppt", "PowerPoint (PPT)", FormatCategory::Presentation, &["ppt"], false),
         FileFormat::new("odp", "ODP", FormatCategory::Presentation, &["odp"], true),
         FileFormat::new("otp", "OTP", FormatCategory::Presentation, &["otp"], true),
@@ -213,18 +232,36 @@ impl FormatRegistry {
         FileFormat::new("org", "Org Mode", FormatCategory::Text, &["org"], true),
         FileFormat::new("adoc", "AsciiDoc", FormatCategory::Text, &["adoc", "asciidoc"], true),
         FileFormat::new("typ", "Typst", FormatCategory::Text, &["typ"], true),
+        FileFormat::new("mediawiki", "MediaWiki", FormatCategory::Text, &["mediawiki", "wiki"], true),
+        FileFormat::new("dbk", "DocBook", FormatCategory::Text, &["dbk", "docbook"], true),
+        FileFormat::new("ipynb", "Jupyter Notebook", FormatCategory::Text, &["ipynb"], true),
+        FileFormat::new("textile", "Textile", FormatCategory::Text, &["textile"], true),
+        FileFormat::new("man", "Man Page", FormatCategory::Text, &["man", "1"], true),
+        FileFormat::new("opml", "OPML", FormatCategory::Text, &["opml"], true),
         // E-books
         FileFormat::new("epub", "EPUB", FormatCategory::Ebook, &["epub"], true),
         FileFormat::new("mobi", "MOBI", FormatCategory::Ebook, &["mobi"], true),
-        FileFormat::new("azw3", "AZW3", FormatCategory::Ebook, &["azw3", "azw"], true),
+        FileFormat::new("azw3", "AZW3", FormatCategory::Ebook, &["azw3"], true),
+        FileFormat::new("azw", "AZW", FormatCategory::Ebook, &["azw"], false),
+        FileFormat::new("azw4", "AZW4", FormatCategory::Ebook, &["azw4"], false),
+        FileFormat::new("prc", "PRC", FormatCategory::Ebook, &["prc"], false),
         FileFormat::new("fb2", "FB2", FormatCategory::Ebook, &["fb2"], true),
         FileFormat::new("lit", "LIT", FormatCategory::Ebook, &["lit"], false),
         FileFormat::new("lrf", "LRF", FormatCategory::Ebook, &["lrf"], false),
         FileFormat::new("chm", "CHM", FormatCategory::Ebook, &["chm"], false),
         FileFormat::new("pdb", "PDB", FormatCategory::Ebook, &["pdb"], false),
+        FileFormat::new("pml", "PML", FormatCategory::Ebook, &["pml"], false),
+        FileFormat::new("rb", "Rocket eBook", FormatCategory::Ebook, &["rb"], false),
+        FileFormat::new("snb", "SNB", FormatCategory::Ebook, &["snb"], false),
+        FileFormat::new("tcr", "TCR", FormatCategory::Ebook, &["tcr"], false),
+        FileFormat::new("oeb", "OEB", FormatCategory::Ebook, &["oeb"], false),
+        FileFormat::new("htmlz", "HTMLZ", FormatCategory::Ebook, &["htmlz"], true),
+        FileFormat::new("txtz", "TXTZ", FormatCategory::Ebook, &["txtz"], true),
         FileFormat::new("cbz", "CBZ", FormatCategory::Ebook, &["cbz"], true),
         FileFormat::new("cbr", "CBR", FormatCategory::Ebook, &["cbr"], false),
         FileFormat::new("cb7", "CB7", FormatCategory::Ebook, &["cb7"], false),
+        FileFormat::new("cbt", "CBT", FormatCategory::Ebook, &["cbt"], false),
+        FileFormat::new("cbc", "CBC", FormatCategory::Ebook, &["cbc"], false),
         // Video
         FileFormat::new("mp4", "MP4", FormatCategory::Video, &["mp4", "m4v"], true),
         FileFormat::new("mov", "MOV", FormatCategory::Video, &["mov"], true),
@@ -233,7 +270,14 @@ impl FormatRegistry {
         FileFormat::new("avi", "AVI", FormatCategory::Video, &["avi"], true),
         FileFormat::new("wmv", "WMV", FormatCategory::Video, &["wmv"], false),
         FileFormat::new("flv", "FLV", FormatCategory::Video, &["flv"], false),
-        FileFormat::new("mpeg", "MPEG", FormatCategory::Video, &["mpeg", "mpg"], true),
+        FileFormat::new("mpeg", "MPEG", FormatCategory::Video, &["mpeg"], true),
+        FileFormat::new("mpg", "MPG", FormatCategory::Video, &["mpg"], true),
+        FileFormat::new("mod", "MOD Video", FormatCategory::Video, &["mod"], false),
+        FileFormat::new("h264", "H.264 Stream", FormatCategory::Video, &["h264", "264"], true),
+        FileFormat::new("h265", "H.265/HEVC Stream", FormatCategory::Video, &["h265", "265"], true),
+        FileFormat::new("flc", "FLC Animation", FormatCategory::Video, &["flc", "fli"], false),
+        FileFormat::new("bik", "Bink Video", FormatCategory::Video, &["bik"], false),
+        FileFormat::new("m4s", "DASH Segment (M4S)", FormatCategory::Video, &["m4s"], false),
         FileFormat::new("ts", "MPEG-TS", FormatCategory::Video, &["ts", "mts", "m2ts"], true),
         FileFormat::new("3gp", "3GP", FormatCategory::Video, &["3gp"], true),
         FileFormat::new("3g2", "3G2", FormatCategory::Video, &["3g2"], true),
@@ -276,9 +320,17 @@ impl FormatRegistry {
         FileFormat::new("au", "AU", FormatCategory::Audio, &["au", "snd"], true),
         FileFormat::new("caf", "CAF", FormatCategory::Audio, &["caf"], true),
         FileFormat::new("voc", "Creative VOC", FormatCategory::Audio, &["voc"], true),
+        FileFormat::new("mpc", "Musepack (MPC)", FormatCategory::Audio, &["mpc"], false),
+        FileFormat::new("tak", "TAK Audio", FormatCategory::Audio, &["tak"], false),
+        FileFormat::new("dss", "Digital Speech (DSS)", FormatCategory::Audio, &["dss"], false),
+        FileFormat::new("qta", "QuickTime Audio", FormatCategory::Audio, &["qta"], false),
+        FileFormat::new("xm", "FastTracker XM", FormatCategory::Audio, &["xm"], false),
+        FileFormat::new("it", "Impulse Tracker IT", FormatCategory::Audio, &["it"], false),
+        FileFormat::new("s3m", "ScreamTracker S3M", FormatCategory::Audio, &["s3m"], false),
         // Subtitles
         FileFormat::new("srt", "SRT", FormatCategory::Subtitle, &["srt"], true),
-        FileFormat::new("ass", "ASS/SSA", FormatCategory::Subtitle, &["ass", "ssa"], true),
+        FileFormat::new("ass", "ASS", FormatCategory::Subtitle, &["ass"], true),
+        FileFormat::new("ssa", "SSA", FormatCategory::Subtitle, &["ssa"], true),
         FileFormat::new("vtt", "WebVTT", FormatCategory::Subtitle, &["vtt"], true),
         FileFormat::new("lrc", "LRC", FormatCategory::Subtitle, &["lrc"], true),
         FileFormat::new("smi", "SAMI", FormatCategory::Subtitle, &["smi"], false),
@@ -317,6 +369,23 @@ impl FormatRegistry {
         FileFormat::new("jar", "JAR", FormatCategory::Archive, &["jar"], false),
         FileFormat::new("nupkg", "NuGet (NUPKG)", FormatCategory::Archive, &["nupkg"], false),
         FileFormat::new("apks", "Android APKS", FormatCategory::Archive, &["apks", "xapk", "apkm"], false),
+        FileFormat::new("tgz", "TGZ", FormatCategory::Archive, &["tgz"], true),
+        FileFormat::new("tbz2", "TBZ2", FormatCategory::Archive, &["tbz2"], true),
+        FileFormat::new("txz", "TXZ", FormatCategory::Archive, &["txz"], true),
+        FileFormat::new("tzst", "TZST", FormatCategory::Archive, &["tzst"], true),
+        FileFormat::new("lzma", "LZMA", FormatCategory::Archive, &["lzma"], false),
+        FileFormat::new("z", "Unix Compress (Z)", FormatCategory::Archive, &["z"], false),
+        FileFormat::new("lha", "LHA/LZH", FormatCategory::Archive, &["lha", "lzh"], false),
+        FileFormat::new("arj", "ARJ", FormatCategory::Archive, &["arj"], false),
+        FileFormat::new("img", "Disk Image (IMG)", FormatCategory::Archive, &["img"], false),
+        FileFormat::new("zxp", "Adobe ZXP", FormatCategory::Archive, &["zxp"], false),
+        FileFormat::new("aab", "Android AAB", FormatCategory::Archive, &["aab"], false),
+        FileFormat::new("msix", "Windows MSIX", FormatCategory::Archive, &["msix", "appx"], false),
+        FileFormat::new("mcpack", "Minecraft Pack", FormatCategory::Archive, &["mcpack"], false),
+        FileFormat::new("mcaddon", "Minecraft Addon", FormatCategory::Archive, &["mcaddon"], false),
+        FileFormat::new("mcworld", "Minecraft World", FormatCategory::Archive, &["mcworld"], false),
+        FileFormat::new("mctemplate", "Minecraft Template", FormatCategory::Archive, &["mctemplate"], false),
+        FileFormat::new("mrpack", "Modrinth Pack", FormatCategory::Archive, &["mrpack"], false),
         FileFormat::new("iso", "ISO", FormatCategory::Archive, &["iso"], true),
         // Data
         FileFormat::new("json", "JSON", FormatCategory::Data, &["json"], true),
@@ -328,6 +397,12 @@ impl FormatRegistry {
         FileFormat::new("gpl", "GIMP Palette", FormatCategory::Data, &["gpl"], true),
         FileFormat::new("act", "Adobe Color Table", FormatCategory::Data, &["act"], true),
         FileFormat::new("pal", "Color Palette (PAL)", FormatCategory::Data, &["pal"], false),
+        FileFormat::new("vcf", "vCard (VCF)", FormatCategory::Data, &["vcf", "vcard"], true),
+        FileFormat::new("ics", "iCalendar (ICS)", FormatCategory::Data, &["ics", "ical"], true),
+        FileFormat::new("har", "HTTP Archive (HAR)", FormatCategory::Data, &["har"], false),
+        FileFormat::new("fasta", "FASTA", FormatCategory::Data, &["fasta", "fa", "fna"], true),
+        FileFormat::new("nex", "NEXUS", FormatCategory::Data, &["nex", "nexus"], true),
+        FileFormat::new("phy", "PHYLIP", FormatCategory::Data, &["phy", "phylip"], true),
         // CAD
         FileFormat::new("dxf", "DXF", FormatCategory::Cad, &["dxf"], true),
         FileFormat::new("dwg", "DWG", FormatCategory::Cad, &["dwg"], true),
@@ -345,6 +420,7 @@ impl FormatRegistry {
         // Geo
         FileFormat::new("geojson", "GeoJSON", FormatCategory::Geo, &["geojson"], true),
         FileFormat::new("kml", "KML", FormatCategory::Geo, &["kml"], true),
+        FileFormat::new("kmz", "KMZ", FormatCategory::Geo, &["kmz"], false),
         FileFormat::new("gpx", "GPX", FormatCategory::Geo, &["gpx"], true),
     ];
 
@@ -489,13 +565,51 @@ pub fn detect_format(path: &Path) -> Option<&'static FileFormat> {
         if let Some(ext) = ext_fmt {
             let compatible_wrapper = matches!(
                 (sniffed_id, ext.id),
-                ("zip", "docx" | "xlsx" | "pptx" | "odt" | "ods" | "odp" | "odg" | "epub" | "cbz" | "hwpx")
-                    | ("gz", "tar.gz" | "svgz")
-                    | ("zst", "tar.zst")
+                (
+                    "zip",
+                    "docx"
+                        | "docm"
+                        | "dotx"
+                        | "dotm"
+                        | "xlsx"
+                        | "xlsm"
+                        | "xltx"
+                        | "pptx"
+                        | "pptm"
+                        | "potx"
+                        | "potm"
+                        | "ppsx"
+                        | "ppsm"
+                        | "odt"
+                        | "ods"
+                        | "odp"
+                        | "odg"
+                        | "ott"
+                        | "ots"
+                        | "otp"
+                        | "epub"
+                        | "cbz"
+                        | "hwpx"
+                        | "kra"
+                        | "kmz"
+                        | "livp"
+                        | "zxp"
+                        | "aab"
+                        | "msix"
+                        | "jar"
+                        | "nupkg"
+                        | "apks"
+                        | "mcpack"
+                        | "mcaddon"
+                        | "mcworld"
+                        | "mctemplate"
+                        | "mrpack"
+                ) | ("gz", "tar.gz" | "tgz" | "svgz")
+                    | ("zst", "tar.zst" | "tzst")
                     | ("mkv", "webm")
-                    | ("ogg", "opus" | "ogv")
+                    | ("ogg", "opus" | "ogv" | "spx")
                     | ("tiff", "raw")
-                    | ("mp4", "m4a" | "mov" | "3gp")
+                    | ("mp4", "m4a" | "m4b" | "m4r" | "m4v" | "mov" | "3gp" | "3g2")
             );
             if compatible_wrapper {
                 return Some(ext);

@@ -16,6 +16,10 @@ const EDGES: &[ConversionEdge] = &[
     ConversionEdge::new("ass", "vtt", 10),
     ConversionEdge::new("ass", "lrc", 10),
     ConversionEdge::new("ass", "txt", 10),
+    ConversionEdge::new("ssa", "srt", 10),
+    ConversionEdge::new("ssa", "vtt", 10),
+    ConversionEdge::new("ssa", "ass", 5),
+    ConversionEdge::new("ssa", "txt", 10),
     ConversionEdge::new("lrc", "srt", 10),
     ConversionEdge::new("lrc", "vtt", 10),
     ConversionEdge::new("lrc", "txt", 10),
@@ -281,7 +285,7 @@ impl Converter for SubtitleConverter {
         let raw = fs::read_to_string(ctx.input)?;
         let cues = match ctx.from {
             "srt" | "vtt" => parse_srt_or_vtt(&raw),
-            "ass" => parse_ass(&raw),
+            "ass" | "ssa" => parse_ass(&raw),
             "lrc" => parse_lrc(&raw),
             _ => {
                 return Err(ConversionError::Unsupported(format!(

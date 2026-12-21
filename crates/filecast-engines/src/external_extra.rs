@@ -38,20 +38,21 @@ fn unique_temp_dir(prefix: &str) -> Result<PathBuf, ConversionError> {
 // --- LibreOffice ---
 
 const LO_DOCS_IN: &[&str] = &[
-    "doc", "docx", "docm", "dotx", "dot", "odt", "fodt", "ott", "rtf", "wps", "wpd", "abw", "lwp",
-    "pages", "html", "txt",
+    "doc", "docx", "docm", "dotm", "dotx", "dot", "odt", "fodt", "ott", "rtf", "wps", "wpd", "abw",
+    "lwp", "sdw", "cwk", "mcw", "602", "psw", "pub", "pages", "html", "txt",
 ];
 const LO_DOCS_OUT: &[&str] = &["pdf", "docx", "odt", "fodt", "ott", "rtf", "html", "txt"];
 const LO_SHEETS_IN: &[&str] = &[
-    "xls", "xlsx", "xlsm", "xltx", "xlt", "xlsb", "ods", "ots", "fods", "csv", "tsv", "et",
+    "xls", "xlsx", "xlsm", "xltx", "xlt", "xlsb", "ods", "ots", "fods", "csv", "tsv", "et", "sdc",
     "numbers",
 ];
 const LO_SHEETS_OUT: &[&str] = &["pdf", "xlsx", "xlt", "ods", "ots", "fods", "csv", "html"];
 const LO_SLIDES_IN: &[&str] = &[
-    "ppt", "pptx", "pptm", "potx", "ppsx", "odp", "otp", "fodp", "key",
+    "ppt", "pptx", "pptm", "potm", "potx", "ppsm", "ppsx", "odp", "otp", "fodp", "key", "dps",
+    "sda",
 ];
 const LO_SLIDES_OUT: &[&str] = &["pdf", "pptx", "odp", "otp", "fodp"];
-const LO_VEC_IN: &[&str] = &["odg", "vsd", "cdr", "cgm", "emf", "wmf"];
+const LO_VEC_IN: &[&str] = &["odg", "fodg", "vsd", "cdr", "cgm", "emf", "wmf"];
 const LO_VEC_OUT: &[&str] = &["pdf", "svg", "png"];
 
 pub struct LibreOfficeConverter {
@@ -366,7 +367,8 @@ impl Converter for TesseractConverter {
 // --- Pandoc ---
 
 const PANDOC_FORMATS: &[&str] = &[
-    "md", "html", "rst", "tex", "org", "adoc", "typ", "docx", "odt", "rtf", "epub", "txt",
+    "md", "html", "rst", "tex", "org", "adoc", "typ", "mediawiki", "dbk", "ipynb", "textile",
+    "man", "opml", "docx", "odt", "rtf", "epub", "txt",
 ];
 
 pub struct PandocConverter {
@@ -438,10 +440,12 @@ impl Converter for PandocConverter {
 // --- Calibre ---
 
 const CALIBRE_IN: &[&str] = &[
-    "epub", "mobi", "azw3", "fb2", "lit", "lrf", "chm", "pdb", "cbz", "cbr", "pdf", "txt", "html",
-    "docx",
+    "epub", "mobi", "azw3", "azw", "azw4", "prc", "fb2", "lit", "lrf", "chm", "pdb", "pml", "rb",
+    "snb", "tcr", "oeb", "htmlz", "txtz", "cbz", "cbr", "cbc", "pdf", "txt", "html", "docx",
 ];
-const CALIBRE_OUT: &[&str] = &["epub", "mobi", "azw3", "fb2", "pdf", "txt", "html", "docx"];
+const CALIBRE_OUT: &[&str] = &[
+    "epub", "mobi", "azw3", "fb2", "htmlz", "txtz", "pdf", "txt", "html", "docx",
+];
 
 pub struct CalibreConverter {
     bin: Option<PathBuf>,

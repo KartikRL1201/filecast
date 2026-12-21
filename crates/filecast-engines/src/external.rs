@@ -27,16 +27,17 @@ fn run_cmd(bin: &PathBuf, args: &[String]) -> Result<(), ConversionError> {
 
 const VIDEO_IN: &[&str] = &[
     "mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "flv", "mpg", "mpeg", "ts", "m2ts", "3gp",
-    "3g2", "ogv", "vob", "mxf", "dv", "rm", "swf", "wtv", "asf",
+    "3g2", "ogv", "vob", "mxf", "dv", "rm", "swf", "wtv", "asf", "mod", "h264", "h265", "flc",
+    "bik", "m4s",
 ];
 const VIDEO_OUT: &[&str] = &[
-    "mp4", "m4v", "mov", "mkv", "webm", "avi", "mpeg", "ts", "m2ts", "3gp", "3g2", "ogv", "vob",
-    "mxf", "dv", "asf",
+    "mp4", "m4v", "mov", "mkv", "webm", "avi", "mpg", "mpeg", "ts", "m2ts", "3gp", "3g2", "ogv",
+    "vob", "mxf", "dv", "asf", "h264", "h265",
 ];
 const AUDIO_IN: &[&str] = &[
     "mp3", "mp2", "m4a", "m4b", "m4r", "aac", "wav", "w64", "flac", "ogg", "opus", "spx", "weba",
     "mka", "wma", "aiff", "ac3", "eac3", "dts", "amr", "ape", "wv", "tta", "dsf", "dff", "au",
-    "caf", "voc",
+    "caf", "voc", "mpc", "tak", "dss", "qta", "xm", "it", "s3m",
 ];
 const AUDIO_OUT: &[&str] = &[
     "mp3", "mp2", "m4a", "m4b", "m4r", "aac", "wav", "w64", "flac", "ogg", "opus", "spx", "weba",
@@ -259,6 +260,11 @@ const SEVENZIP_EDGES: &[ConversionEdge] = &[
     ConversionEdge::new("jar", "folder", 15),
     ConversionEdge::new("nupkg", "folder", 15),
     ConversionEdge::new("apks", "folder", 15),
+    ConversionEdge::new("lzma", "folder", 15),
+    ConversionEdge::new("z", "folder", 15),
+    ConversionEdge::new("lha", "folder", 15),
+    ConversionEdge::new("arj", "folder", 15),
+    ConversionEdge::new("img", "folder", 15),
     ConversionEdge::new("folder", "7z", 15),
 ];
 

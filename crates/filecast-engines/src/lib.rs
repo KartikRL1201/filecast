@@ -1,4 +1,5 @@
 pub mod archive;
+pub mod containers;
 pub mod data;
 pub mod external;
 pub mod external_extra;
@@ -8,6 +9,7 @@ pub mod installer;
 pub mod model3d;
 pub mod palettes;
 pub mod pdf_lopdf;
+pub mod records;
 pub mod runner;
 pub mod subtitles;
 pub mod svg;

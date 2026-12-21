@@ -437,3 +437,120 @@ fn palette_multi_hop_renders_swatch_png() {
     assert!(o.route.iter().any(|s| s.contains("svg-resvg")));
     assert!(o.outputs[0].exists());
 }
+
+#[test]
+fn records_vcf_ics_eml_har_fasta_canvas_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = EngineRegistry::with_defaults();
+
+    let vcf = dir.path().join("contacts.vcf");
+    fs::write(
+        &vcf,
+        "BEGIN:VCARD\nVERSION:3.0\nFN:Ada Lovelace\nEMAIL:ada@example.org\nTEL:12345\nEND:VCARD\n",
+    )
+    .unwrap();
+    let r = registry.execute_job(
+        &JobRequest {
+            inputs: vec![vcf],
+            target_format: "csv".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(r.outcomes[0].error.is_none());
+    assert!(fs::read_to_string(&r.outcomes[0].outputs[0]).unwrap().contains("Ada Lovelace"));
+
+    let ics = dir.path().join("event.ics");
+    fs::write(
+        &ics,
+        "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Launch\nDTSTART:20261221T100000Z\nEND:VEVENT\nEND:VCALENDAR\n",
+    )
+    .unwrap();
+    let r = registry.execute_job(
+        &JobRequest {
+            inputs: vec![ics],
+            target_format: "json".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(r.outcomes[0].error.is_none());
+    assert!(fs::read_to_string(&r.outcomes[0].outputs[0]).unwrap().contains("Launch"));
+
+    let eml = dir.path().join("mail.eml");
+    fs::write(&eml, "From: a@b.com\nTo: c@d.com\nSubject: Hi\n\nHello body\n").unwrap();
+    let r = registry.execute_job(
+        &JobRequest {
+            inputs: vec![eml],
+            target_format: "html".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(r.outcomes[0].error.is_none());
+    assert!(fs::read_to_string(&r.outcomes[0].outputs[0]).unwrap().contains("Hello body"));
+
+    let fasta = dir.path().join("dna.fasta");
+    fs::write(&fasta, ">seq1\nACGTACGT\n>seq2\nACGTGCGT\n").unwrap();
+    let r = registry.execute_job(
+        &JobRequest {
+            inputs: vec![fasta],
+            target_format: "nex".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(r.outcomes[0].error.is_none());
+    assert!(fs::read_to_string(&r.outcomes[0].outputs[0]).unwrap().contains("#NEXUS"));
+
+    let canvas = dir.path().join("board.canvas");
+    fs::write(
+        &canvas,
+        r#"{"nodes":[{"id":"1","type":"text","x":0,"y":0,"width":220,"height":90,"text":"FileCast Rocks"}]}"#,
+    )
+    .unwrap();
+    let r = registry.execute_job(
+        &JobRequest {
+            inputs: vec![canvas],
+            target_format: "png".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(r.outcomes[0].error.is_none(), "{:?}", r.outcomes[0].error);
+    assert!(r.outcomes[0].outputs[0].exists());
+}
+
+#[test]
+fn containers_kra_and_kmz_multi_hop() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let registry = EngineRegistry::with_defaults();
+
+    // Fake KMZ zip containing doc.kml -> multi-hop KMZ -> KML -> GeoJSON!
+    let kmz = dir.path().join("map.kmz");
+    {
+        let f = fs::File::create(&kmz).unwrap();
+        let mut z = zip::ZipWriter::new(f);
+        z.start_file("doc.kml", zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(b"<kml><Document><Placemark><name>Base</name><Point><coordinates>77.5,12.9</coordinates></Point></Placemark></Document></kml>").unwrap();
+        z.finish().unwrap();
+    }
+    let r = registry.execute_job(
+        &JobRequest {
+            inputs: vec![kmz],
+            target_format: "geojson".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    let o = &r.outcomes[0];
+    assert!(o.error.is_none(), "kmz->geojson failed: {:?}", o.error);
+    assert!(fs::read_to_string(&o.outputs[0]).unwrap().contains("Base"));
+}

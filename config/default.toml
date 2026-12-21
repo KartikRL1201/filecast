@@ -7,7 +7,9 @@ engine_priority = [
     "image-rs",
     "svg-resvg",
     "archive-rs",
+    "containers-rs",
     "data-rs",
+    "records-rs",
     "geo-rs",
     "model3d-rs",
     "palettes-rs",
@@ -330,6 +332,21 @@ id = "pal-svg"
 label = "SVG"
 target_format = "svg"
 
+[[presets]]
+id = "bio-fasta"
+label = "FASTA"
+target_format = "fasta"
+
+[[presets]]
+id = "bio-nex"
+label = "NEXUS"
+target_format = "nex"
+
+[[presets]]
+id = "bio-phy"
+label = "PHYLIP"
+target_format = "phy"
+
 # --- Donut Profiles ---
 
 [[profiles]]
@@ -400,6 +417,27 @@ id = "palettes"
 name = "Palette"
 extensions = ["gpl", "act", "pal"]
 front_presets = ["pal-gpl", "pal-act", "img-png", "pal-svg", "data-json", "doc-txt"]
+back_presets = []
+
+[[profiles]]
+id = "contacts_cal"
+name = "Records"
+extensions = ["vcf", "ics", "har", "eml"]
+front_presets = ["data-csv", "data-json", "doc-txt", "text-html", "arc-zip"]
+back_presets = []
+
+[[profiles]]
+id = "canvas"
+name = "Canvas"
+extensions = ["canvas"]
+front_presets = ["img-png", "pal-svg", "doc-md", "doc-txt", "arc-zip"]
+back_presets = []
+
+[[profiles]]
+id = "bio"
+name = "Sequences"
+extensions = ["fasta", "nex", "phy"]
+front_presets = ["bio-fasta", "bio-nex", "bio-phy", "arc-zip"]
 back_presets = []
 
 [[profiles]]

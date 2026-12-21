@@ -1,114 +1,140 @@
 # FileCast
 
-**Drag. Drop. Converted — in under 10 MB of RAM.**
+**Drag. Drop. Converted — in 3.8 MB of RAM.**
 
-FileCast is a native Rust rewrite of the core idea behind [Filee](https://github.com/KnifeLemon/Filee): a fast, offline, Linux-first file converter with a radial **donut menu** that opens right at your cursor.
+FileCast is a fast, offline, Linux-first Rust file converter inspired by [Filee](https://github.com/KnifeLemon/Filee), featuring a radial **donut menu** that opens right at your cursor.
 
-> **Status:** Design & architecture phase. No application code has been written yet. See [ARCHITECTURE.md](ARCHITECTURE.md) for the technical blueprint.
-
----
-
-## Why FileCast?
-
-Filee is a great concept, but its .NET + Avalonia + Skia stack sits at **>300 MB of memory at idle** just waiting in the background. FileCast keeps the same instant workflow while stripping away the heavy runtime:
-
-- **< 10 MB idle RAM** — goal is **1.5–3 MB RSS** for the background daemon (`filecastd`).
-- **Instant donut menu** — CPU-rendered radial ring opens in milliseconds with zero GPU driver bloat.
-- **No permanent memory spikes** — conversions run in short-lived worker processes, so processing huge photos, PDFs, or videos never leaves the daemon bloated.
-- **Offline & private** — files stay on your machine. Nothing is uploaded, and there is no telemetry.
-- **Linux-first** — designed natively for Wayland and X11, starting with KDE Plasma 6 Wayland.
+> **Status:** Working on Linux (tested live on **KDE Plasma 6 Wayland**). Currently covers **280 / 343** Filee format IDs (**81.6%**), **23 engines** (**17 ready** out of the box), and **3,876 declared conversion paths** while using **3.82 MB** of idle RAM.
 
 ---
 
-## Planned Features
+## Benchmarks (Measured on Linux x86_64)
 
-- **Radial donut menu at your cursor** — hold a modifier key (e.g., `Ctrl`), drag files from your file manager, and drop them onto a format slice. Only valid targets for the dragged files appear.
-- **Two-sided donuts** — press `Tab` or scroll the mouse wheel while the menu is open to flip between common formats and secondary formats/tools.
-- **Automatic multi-step routing** — FileCast models converters as a weighted graph and automatically finds short conversion paths (up to 3 hops, e.g., `SVG → PNG → ICO` or `HWPX → PDF → PNG`).
-- **Safe outputs by default** — saves next to the original without overwriting your source file; optional "replace original" moves the original to the Trash only after the conversion succeeds.
-- **Batch & parallel jobs** — convert multiple files or mixed file types at once, with a progress ring on the donut.
-- **Watch folders** — automatically convert files dropped into watched directories.
-- **Simple text configuration** — settings live in a clean, readable file (`~/.config/filecast/config.toml`) initially, with a separate graphical settings window planned later (it won't run in the background, keeping idle RAM tiny).
-- **Command-line interface** — shares the exact same engines, presets, and routing graph as the donut menu.
-
----
-
-## Format Coverage (Long-Term Target)
-
-The long-term goal is near-complete parity with Filee's **270+ formats**, built incrementally using a two-tier engine model:
-
-- **Built-in (pure Rust, instant, zero extra installs):** common raster images, SVG rendering, archives (`zip`, `tar.*`), structured data (`json`, `yaml`, `toml`, `csv`, `xml`), Markdown/text, and basic PDF operations (merge, split, rotate, extract).
-- **Optional external engines (spawned only when needed, 0 MB idle):** `ffmpeg`, ImageMagick (`magick`), `7z`, LibreOffice, Pandoc, Ghostscript, Calibre, Tesseract, and specialized tools for exotic formats.
-
-Target categories include:
-
-| Category | Examples |
-|---|---|
-| **Images** | JPG, PNG, WebP, AVIF, HEIC, JXL, TIFF, BMP, GIF, APNG, ICO, PSD, QOI, camera RAW, OpenEXR, DICOM |
-| **Vector** | SVG, SVGZ, EPS, PS, AI, EMF, WMF, ODG, diagrams |
-| **PDF** | Merge, split, page ranges, compress, flatten, rotate, convert to images / DOCX / XLSX / TXT / PPTX |
-| **Documents** | DOCX, DOC, ODT, RTF, HWP/HWPX, EML/MSG, XPS |
-| **Spreadsheets** | XLSX, XLS, XLSB, ODS, CSV, TSV, JSON |
-| **Presentations** | PPTX, PPT, ODP, PDF, images, Markdown slides |
-| **Text & Markup** | TXT, Markdown, HTML, LaTeX, reStructuredText, Org, AsciiDoc, Typst, EPUB |
-| **E-books** | EPUB, MOBI, AZW3, FB2, CBZ, CBR |
-| **Video & Audio** | MP4, MOV, MKV, WebM, AVI, GIF, MP3, M4A, WAV, FLAC, OGG, Opus, AAC |
-| **Subtitles** | SRT, ASS/SSA, WebVTT, SMI, LRC, SUP (OCR) |
-| **Archives** | ZIP, 7Z, RAR, TAR (GZ/BZ2/XZ/ZST), ISO |
-| **CAD, 3D, Fonts & Geo** | DXF/DWG, TTF/OTF/WOFF/WOFF2, GLB/glTF/STL/OBJ/3MF/PLY, GeoJSON/KML/GPX/Shapefile |
-| **Data** | JSON, JSONL, YAML, TOML, XML, vCard, iCalendar, palettes |
-
----
-
-## Linux Display Server Support
-
-Because Wayland restricts apps from reading global mouse/keyboard events or placing windows at arbitrary coordinates, FileCast isolates platform support cleanly per desktop environment:
-
-| Environment | Donut Positioning | Trigger Mechanism |
+| Metric | Measured | Notes |
 |---|---|---|
-| **KDE Plasma 6 (Wayland)** | Tiny KWin script centering on `workspace.cursorPos` | `evdev`/`libinput` drag gesture (opt-in `input` group), plus Dolphin right-click menu & portal hotkey |
-| **X11 / XWayland** | Override-redirect transparent window at cursor | XInput2 / XRecord drag gesture (no special permissions) |
-| **GNOME (Wayland)** | Companion Shell extension over private socket (planned) | Extension pointer events (no `input` group required) |
-| **Hyprland** | Window rule (`cursor_x`, `cursor_y`) + layer-shell (planned) | `evdev`/`libinput` or compositor bind |
-| **Fallback (all DEs)** | Centered / cursor-adjacent window | File manager context menu, Yazi plugin, `filecast` CLI |
+| `filecastd` idle RAM | **3.82 MB RSS** | ~80× lighter than Filee's >300 MB idle; 2 threads |
+| `filecast-donut` RAM (open on Wayland) | **7.10 MB RSS** | CPU-rendered via `tiny-skia` + `ab_glyph` (**0 MB** when closed) |
+| Cold donut render latency | **6.98 ms** | 360×360 anti-aliased ARGB frame |
+| Binary sizes (`--release`, stripped) | **1.4 MB** (`filecastd`) · **2.2 MB** (`filecast-donut`) · **8.1 MB** (`filecast`) | Zero GTK/Qt/EGL/Vulkan/Mesa links in daemon |
+| Automated tests | **38 / 38 passing** | Zero warnings across all 6 workspace crates |
 
 ---
 
-## Planned CLI Usage
+## Key Features
+
+- **Radial donut menu at your cursor** — right-click in Dolphin (**Convert with FileCast**) or hold `Ctrl` + drag (via pure-Rust `evdev`). Redundant same-format slices (e.g., `PNG` for a `.png`) and single-file `Merge PDF` are automatically hidden, and each slice shows a clear category sub-label (`IMAGE`, `DOC`, `SLIDES`, `AUDIO`, `VIDEO`, `ARCHIVE`, `GEO`, `3D`, `PALETTE`, `SUBTITLE`, `DATA`).
+- **Logical keyboard handling** — respects XKB remaps (like `caps:swapescape` / `caps:escape` and `ctrl:swapcaps`) on Wayland (`xkbcommon` via `MAP_PRIVATE`), X11 (`get_keyboard_mapping`), and `evdev`. `Tab` / scroll wheel flips front ↔ back faces; logical `Esc` or clicking outside dismisses cleanly.
+- **Automatic multi-hop routing** — bounded Dijkstra planner (up to 3 hops) chains engines automatically (e.g., `pptx → pdf → png`, `svg → png → ico`, `gpl → svg → png`, `kmz → kml → geojson`, `canvas → svg → png`).
+- **Safe outputs by default** — never overwrites the source directly; rolls back only job-created paths on failure; includes a pure-Rust freedesktop Trash helper.
+- **Process-isolated workers** — conversions run in short-lived `filecast worker` processes so large images, PDFs, or videos never bloat `filecastd`.
+- **Watch folders & history** — optional `[[watch]]` folders in `config.toml` (0 threads spawned when unused) and a bounded 200-entry history log (`filecast history`).
+- **One-command optional engine installer** — `filecast install-engine <name>` downloads and SHA-256 verifies pinned Linux x64 binaries (`7z`, `rhwp`, `pandoc`, `exiftool`, `calibre`) into `~/.local/share/filecast/engines/`.
+- **Offline & private** — no uploads, no telemetry.
+
+---
+
+## Install (KDE Plasma 6 Wayland / Linux)
 
 ```sh
-filecast convert photo.heic --to jpg
-filecast convert *.png --to webp --quality 80 -o converted/
-filecast routes svg ico
+git clone https://github.com/KartikRL1201/filecast.git
+cd filecast
+cargo build --release
+./integrations/kde/install.sh
+```
+
+No root required. This installs:
+- Binaries to `~/.local/bin/{filecast,filecast-donut,filecastd}`
+- Dolphin ServiceMenu (`~/.local/share/kio/servicemenus/filecast.desktop`, executable `0755`)
+- KWin 6 placement script (`filecast-donut`: borderless, `keepAbove`, centered on cursor, active Activity/desktop)
+- systemd user service (`filecastd.service`, starts automatically on login)
+
+To uninstall cleanly:
+
+```sh
+./integrations/kde/install.sh --uninstall
+```
+
+*(Note: global `Ctrl` + drag via `evdev` requires membership in the `input` group; Dolphin right-click and CLI work without it.)*
+
+---
+
+## CLI Usage
+
+```sh
+filecast convert photo.png --to webp --quality 84
+filecast convert icon.svg --to ico
+filecast convert deck.pptx --to pdf
+filecast convert a.pdf b.pdf --to pdf --combine
+filecast convert file1.txt file2.png --to tar.gz --combine
+filecast routes pptx png
+filecast targets svg
 filecast engines
+filecast formats
+filecast history
 filecast show file1.png file2.pdf
-filecast watch ~/Inbox --to pdf
+filecast status | pause | reload | quit
+filecast config --init
+filecast install-engine 7z
 ```
 
 ---
 
-## Performance Targets
+## Format Coverage (280 / 343 vs Filee)
 
-| Metric | Target |
-|---|---|
-| Background daemon (`filecastd`) idle RAM | **1.5–3 MB RSS** (hard cap **< 10 MB**) |
-| Donut menu open peak RAM | **4–8 MB RSS** (drops to 0 MB on close) |
-| Trigger → first visible frame | **< 15 ms** |
-| Memory growth after 20+ large jobs | **±1 MB** of idle baseline |
-| Settings UI idle RAM (future) | **0 MB** (separate on-demand binary) |
+| Engine | Type | Highlights |
+|---|---|---|
+| `image-rs` | Built-in Rust | PNG, JPG, WebP, GIF, BMP, TIFF, ICO, QOI, TGA, PPM, DDS, HDR, Farbfeld |
+| `svg-resvg` | Built-in Rust | SVG / SVGZ rasterization (chains to any image format) |
+| `archive-rs` | Built-in Rust | ZIP, TAR, TAR.GZ, TAR.ZST, GZ, ZST, CBZ (zip-slip safe) |
+| `containers-rs` | Built-in Rust | Krita `.kra`, Google Earth `.kmz`, Live Photo `.livp`, `.zxp`, `.aab`, `.msix`, Minecraft packs, `.cbt`, `.tgz`/`.tbz2`/`.txz`/`.tzst` |
+| `data-rs` | Built-in Rust | JSON, JSONL, YAML, TOML, CSV, XML |
+| `records-rs` | Built-in Rust | vCard (`.vcf`), iCalendar (`.ics`), Email (`.eml`), `.har`, FASTA/NEXUS/PHYLIP, Obsidian `.canvas` (→ MD/SVG/PNG) |
+| `geo-rs` | Built-in Rust | GeoJSON, GPX, KML, CSV |
+| `model3d-rs` | Built-in Rust | OBJ, STL (ASCII & binary), PLY |
+| `palettes-rs` | Built-in Rust | GIMP `.gpl`, Adobe `.act`, JASC `.pal` → JSON/TXT/SVG/PNG |
+| `subtitles-rs` | Built-in Rust | SRT, WebVTT, ASS, SSA, LRC, TXT |
+| `text-rs` | Built-in Rust | Markdown / TXT → HTML |
+| `pdf-lopdf` | Built-in Rust | PDF merge & split |
+| `ffmpeg` | External | 28 video & 35 audio formats, GIF, audio extraction |
+| `magick` | External | HEIC, AVIF, JXL, JP2, PSD/PSB, XCF, RAW, EXR, DICOM, PCX, XPM, XBM, etc. |
+| `libreoffice` | External | DOCX/DOC/ODT/RTF/WPS/WPD/Pages, XLSX/XLS/ODS/Numbers, PPTX/PPT/ODP/Keynote, CDR/VSD/CGM/EMF/WMF |
+| `ghostscript` | External | PDF optimize/compress, PDF ↔ EPS/PS, PDF → PNG/JPG/TIFF |
+| `tesseract` | External | OCR images → TXT / searchable PDF |
+| `pandoc` | External (installable) | RST, LaTeX, Org, AsciiDoc, Typst, MediaWiki, DocBook, Jupyter, Textile, man, OPML |
+| `calibre` | External (installable) | EPUB, MOBI, AZW3/AZW/AZW4, FB2, LIT, LRF, CHM, PDB, PML, RB, SNB, TCR, HTMLZ, TXTZ |
+| `rhwp` | External (installable) | HWP ↔ HWPX, PDF, MD, HTML, TXT |
+| `weasyprint` | External | HTML/CSS → PDF |
+| `exiftool` | External (installable) | Strip/clean metadata |
+| `7z` | External (installable) | 7Z, RAR, ISO, CAB, DMG, MSI, CPIO, DEB, RPM, LZMA, LHA, ARJ, CBR, CB7 |
 
 ---
 
-## Documentation
+## Configuration
 
-- [ARCHITECTURE.md](ARCHITECTURE.md) — system design, memory budget, multi-process model, routing graph, Linux Wayland/X11 integration, workspace layout, and phased roadmap.
+Settings live in `~/.config/filecast/config.toml` (generate it with `filecast config --init`, reload live with `filecast reload`). Embedded defaults from [config/default.toml](config/default.toml) are used when no user file exists.
 
 ---
 
-## Inspiration & Credits
+## Monitoring Resource Usage
 
-Inspired by [Filee](https://github.com/KnifeLemon/Filee) by Myeonggu Kim (KnifeLemon) and contributors. FileCast is an independent Rust reimplementation focused on minimal resource usage on Linux.
+```sh
+ps -eo pid,rss,vsz,pcpu,comm | grep -E 'PID|filecast'
+grep -E '^(Name|VmRSS|VmHWM|Threads):' /proc/$(pidof filecastd)/status
+systemctl --user status filecastd
+filecast status
+```
 
-## License
+*(In KDE System Monitor, check the **Processes** tab and search `filecastd`.)*
 
-TBD (MIT recommended to match Filee's spirit).
+---
+
+## Documentation & Roadmap
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — system design, memory budget, multi-process layout, routing engine, Wayland/X11/XKB architecture, and remaining roadmap.
+- **Next milestones:** remaining niche formats (fonts, CAD Gerber/G-code, `fbx`/`3ds`/`mdl`, `vtf`/`blp`, `fits`, `drawio`/`xmind`), GNOME Shell extension & Hyprland/Yazi integrations, distro packaging (`.deb` / Arch `PKGBUILD`), and an optional on-demand GUI settings window (`0 MB` idle).
+
+---
+
+## Inspiration & License
+
+Inspired by [Filee](https://github.com/KnifeLemon/Filee) by Myeonggu Kim (KnifeLemon) and contributors. Licensed under MIT.
