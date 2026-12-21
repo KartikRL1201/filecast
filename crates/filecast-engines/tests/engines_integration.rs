@@ -321,3 +321,119 @@ fn ghostscript_and_libreoffice_multi_hop_when_installed() {
         assert!(o.outputs[0].exists());
     }
 }
+
+#[test]
+fn geo_geojson_gpx_kml_csv_round_trips() {
+    let dir = tempfile::tempdir().unwrap();
+    let geojson = dir.path().join("places.geojson");
+    fs::write(
+        &geojson,
+        r#"{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"Summit"},"geometry":{"type":"Point","coordinates":[77.5946,12.9716,920]}}]}"#,
+    )
+    .unwrap();
+
+    let registry = EngineRegistry::with_defaults();
+    for target in ["gpx", "kml", "csv"] {
+        let req = JobRequest {
+            inputs: vec![geojson.clone()],
+            target_format: target.into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        };
+        let res = registry.execute_job(&req, &[]);
+        let o = &res.outcomes[0];
+        assert!(o.error.is_none(), "geojson->{target} failed: {:?}", o.error);
+        let body = fs::read_to_string(&o.outputs[0]).unwrap();
+        assert!(body.contains("Summit"), "{target}:\n{body}");
+    }
+
+    let gpx = dir.path().join("places.gpx");
+    let back = registry.execute_job(
+        &JobRequest {
+            inputs: vec![gpx],
+            target_format: "geojson".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule {
+                folder_mode: FolderMode::Subfolder,
+                subfolder_name: "back".into(),
+                ..Default::default()
+            },
+        },
+        &[],
+    );
+    assert!(back.outcomes[0].error.is_none());
+    assert!(fs::read_to_string(&back.outcomes[0].outputs[0]).unwrap().contains("12.9716"));
+}
+
+#[test]
+fn model3d_obj_stl_ply_round_trips() {
+    let dir = tempfile::tempdir().unwrap();
+    let obj = dir.path().join("tri.obj");
+    fs::write(&obj, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
+
+    let registry = EngineRegistry::with_defaults();
+    let to_stl = registry.execute_job(
+        &JobRequest {
+            inputs: vec![obj.clone()],
+            target_format: "stl".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(to_stl.outcomes[0].error.is_none());
+    let stl_bytes = fs::read(&to_stl.outcomes[0].outputs[0]).unwrap();
+    assert_eq!(stl_bytes.len(), 84 + 50); // 1 binary STL triangle
+
+    let to_ply = registry.execute_job(
+        &JobRequest {
+            inputs: vec![to_stl.outcomes[0].outputs[0].clone()],
+            target_format: "ply".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(to_ply.outcomes[0].error.is_none());
+    assert!(fs::read_to_string(&to_ply.outcomes[0].outputs[0]).unwrap().contains("element face 1"));
+}
+
+#[test]
+fn palette_multi_hop_renders_swatch_png() {
+    let dir = tempfile::tempdir().unwrap();
+    let gpl = dir.path().join("brand.gpl");
+    fs::write(
+        &gpl,
+        "GIMP Palette\nName: FileCast\nColumns: 3\n#\n127 119 221 Violet\n 29 158 117 Teal\n 20  22  32 Ink\n",
+    )
+    .unwrap();
+
+    let registry = EngineRegistry::with_defaults();
+    let to_act = registry.execute_job(
+        &JobRequest {
+            inputs: vec![gpl.clone()],
+            target_format: "act".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(to_act.outcomes[0].error.is_none());
+    assert_eq!(fs::read(&to_act.outcomes[0].outputs[0]).unwrap().len(), 772);
+
+    // Multi-hop: gpl -> svg (palettes-rs) -> png (svg-resvg)!
+    let to_png = registry.execute_job(
+        &JobRequest {
+            inputs: vec![gpl],
+            target_format: "png".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    let o = &to_png.outcomes[0];
+    assert!(o.error.is_none(), "gpl->png failed: {:?}", o.error);
+    assert!(o.route.iter().any(|s| s.contains("palettes-rs")));
+    assert!(o.route.iter().any(|s| s.contains("svg-resvg")));
+    assert!(o.outputs[0].exists());
+}

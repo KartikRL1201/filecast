@@ -88,6 +88,9 @@ enum Commands {
     /// List built-in and detected external conversion engines
     Engines,
 
+    /// Download & SHA-256 verify an optional external engine (7z, rhwp, pandoc, exiftool, calibre)
+    InstallEngine { name: String },
+
     /// List known file formats grouped by category
     Formats,
 
@@ -274,6 +277,13 @@ fn main() -> Result<()> {
                     eng.edges().len(),
                     eng.description()
                 );
+            }
+        }
+
+        Commands::InstallEngine { name } => {
+            match filecast_engines::installer::install_engine(&name) {
+                Ok(dir) => println!("Installed '{name}' into {}", dir.display()),
+                Err(e) => bail!("{e}"),
             }
         }
 

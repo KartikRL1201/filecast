@@ -8,6 +8,9 @@ engine_priority = [
     "svg-resvg",
     "archive-rs",
     "data-rs",
+    "geo-rs",
+    "model3d-rs",
+    "palettes-rs",
     "subtitles-rs",
     "text-rs",
     "pdf-lopdf",
@@ -282,6 +285,51 @@ id = "sub-lrc"
 label = "LRC"
 target_format = "lrc"
 
+[[presets]]
+id = "geo-geojson"
+label = "GeoJSON"
+target_format = "geojson"
+
+[[presets]]
+id = "geo-gpx"
+label = "GPX"
+target_format = "gpx"
+
+[[presets]]
+id = "geo-kml"
+label = "KML"
+target_format = "kml"
+
+[[presets]]
+id = "m3d-obj"
+label = "OBJ"
+target_format = "obj"
+
+[[presets]]
+id = "m3d-stl"
+label = "STL"
+target_format = "stl"
+
+[[presets]]
+id = "m3d-ply"
+label = "PLY"
+target_format = "ply"
+
+[[presets]]
+id = "pal-gpl"
+label = "GPL"
+target_format = "gpl"
+
+[[presets]]
+id = "pal-act"
+label = "ACT"
+target_format = "act"
+
+[[presets]]
+id = "pal-svg"
+label = "SVG"
+target_format = "svg"
+
 # --- Donut Profiles ---
 
 [[profiles]]
@@ -331,6 +379,27 @@ id = "subtitles"
 name = "Subtitles"
 categories = ["subtitle"]
 front_presets = ["sub-srt", "sub-vtt", "sub-ass", "sub-lrc", "doc-txt", "arc-zip"]
+back_presets = []
+
+[[profiles]]
+id = "geo"
+name = "Geo"
+categories = ["geo"]
+front_presets = ["geo-geojson", "geo-gpx", "geo-kml", "data-csv", "arc-zip"]
+back_presets = []
+
+[[profiles]]
+id = "models3d"
+name = "3D"
+categories = ["model3d"]
+front_presets = ["m3d-obj", "m3d-stl", "m3d-ply", "arc-zip"]
+back_presets = []
+
+[[profiles]]
+id = "palettes"
+name = "Palette"
+extensions = ["gpl", "act", "pal"]
+front_presets = ["pal-gpl", "pal-act", "img-png", "pal-svg", "data-json", "doc-txt"]
 back_presets = []
 
 [[profiles]]

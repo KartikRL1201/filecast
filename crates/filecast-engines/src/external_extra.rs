@@ -37,12 +37,20 @@ fn unique_temp_dir(prefix: &str) -> Result<PathBuf, ConversionError> {
 
 // --- LibreOffice ---
 
-const LO_DOCS_IN: &[&str] = &["doc", "docx", "odt", "rtf", "wps", "wpd", "pages", "html", "txt"];
-const LO_DOCS_OUT: &[&str] = &["pdf", "docx", "odt", "rtf", "html", "txt"];
-const LO_SHEETS_IN: &[&str] = &["xls", "xlsx", "xlsm", "xlsb", "ods", "csv", "tsv", "numbers"];
-const LO_SHEETS_OUT: &[&str] = &["pdf", "xlsx", "ods", "csv", "html"];
-const LO_SLIDES_IN: &[&str] = &["ppt", "pptx", "odp", "key"];
-const LO_SLIDES_OUT: &[&str] = &["pdf", "pptx", "odp"];
+const LO_DOCS_IN: &[&str] = &[
+    "doc", "docx", "docm", "dotx", "dot", "odt", "fodt", "ott", "rtf", "wps", "wpd", "abw", "lwp",
+    "pages", "html", "txt",
+];
+const LO_DOCS_OUT: &[&str] = &["pdf", "docx", "odt", "fodt", "ott", "rtf", "html", "txt"];
+const LO_SHEETS_IN: &[&str] = &[
+    "xls", "xlsx", "xlsm", "xltx", "xlt", "xlsb", "ods", "ots", "fods", "csv", "tsv", "et",
+    "numbers",
+];
+const LO_SHEETS_OUT: &[&str] = &["pdf", "xlsx", "xlt", "ods", "ots", "fods", "csv", "html"];
+const LO_SLIDES_IN: &[&str] = &[
+    "ppt", "pptx", "pptm", "potx", "ppsx", "odp", "otp", "fodp", "key",
+];
+const LO_SLIDES_OUT: &[&str] = &["pdf", "pptx", "odp", "otp", "fodp"];
 const LO_VEC_IN: &[&str] = &["odg", "vsd", "cdr", "cgm", "emf", "wmf"];
 const LO_VEC_OUT: &[&str] = &["pdf", "svg", "png"];
 

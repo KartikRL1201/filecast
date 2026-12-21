@@ -26,11 +26,22 @@ fn run_cmd(bin: &PathBuf, args: &[String]) -> Result<(), ConversionError> {
 // --- FFmpeg ---
 
 const VIDEO_IN: &[&str] = &[
-    "mp4", "mov", "mkv", "webm", "avi", "wmv", "flv", "mpeg", "ts", "3gp", "ogv",
+    "mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "flv", "mpg", "mpeg", "ts", "m2ts", "3gp",
+    "3g2", "ogv", "vob", "mxf", "dv", "rm", "swf", "wtv", "asf",
 ];
-const VIDEO_OUT: &[&str] = &["mp4", "mov", "mkv", "webm", "avi", "mpeg", "ts", "3gp", "ogv"];
-const AUDIO_IN: &[&str] = &["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "wma", "aiff", "ac3"];
-const AUDIO_OUT: &[&str] = &["mp3", "m4a", "aac", "wav", "flac", "ogg", "opus", "aiff", "ac3"];
+const VIDEO_OUT: &[&str] = &[
+    "mp4", "m4v", "mov", "mkv", "webm", "avi", "mpeg", "ts", "m2ts", "3gp", "3g2", "ogv", "vob",
+    "mxf", "dv", "asf",
+];
+const AUDIO_IN: &[&str] = &[
+    "mp3", "mp2", "m4a", "m4b", "m4r", "aac", "wav", "w64", "flac", "ogg", "opus", "spx", "weba",
+    "mka", "wma", "aiff", "ac3", "eac3", "dts", "amr", "ape", "wv", "tta", "dsf", "dff", "au",
+    "caf", "voc",
+];
+const AUDIO_OUT: &[&str] = &[
+    "mp3", "mp2", "m4a", "m4b", "m4r", "aac", "wav", "w64", "flac", "ogg", "opus", "spx", "weba",
+    "mka", "aiff", "ac3", "eac3", "amr", "wv", "tta", "au", "caf", "voc",
+];
 
 pub struct FfmpegConverter {
     bin: Option<PathBuf>,
@@ -126,11 +137,13 @@ impl Converter for FfmpegConverter {
 // --- ImageMagick ---
 
 const MAGICK_IN: &[&str] = &[
-    "heic", "avif", "jxl", "jp2", "psd", "psb", "xcf", "raw", "exr", "dcm", "png", "jpg", "webp",
-    "tiff", "bmp", "gif", "ico", "pdf",
+    "heic", "avif", "jxl", "jp2", "psd", "psb", "xcf", "raw", "exr", "dcm", "pcd", "pcx", "xpm",
+    "xbm", "pam", "pfm", "sgi", "ras", "miff", "wbmp", "mng", "cur", "png", "jpg", "webp", "tiff",
+    "bmp", "gif", "ico", "pdf",
 ];
 const MAGICK_OUT: &[&str] = &[
-    "png", "jpg", "webp", "avif", "heic", "jxl", "jp2", "tiff", "bmp", "gif", "ico", "pdf",
+    "png", "jpg", "webp", "avif", "heic", "jxl", "jp2", "tiff", "bmp", "gif", "ico", "pcx", "xpm",
+    "xbm", "pam", "pfm", "sgi", "ras", "miff", "wbmp", "mng", "cur", "pdf",
 ];
 
 pub struct MagickConverter {
@@ -231,8 +244,21 @@ const SEVENZIP_EDGES: &[ConversionEdge] = &[
     ConversionEdge::new("7z", "folder", 15),
     ConversionEdge::new("rar", "folder", 15),
     ConversionEdge::new("iso", "folder", 15),
+    ConversionEdge::new("cab", "folder", 15),
+    ConversionEdge::new("dmg", "folder", 15),
+    ConversionEdge::new("msi", "folder", 15),
+    ConversionEdge::new("cpio", "folder", 15),
+    ConversionEdge::new("deb", "folder", 15),
+    ConversionEdge::new("rpm", "folder", 15),
+    ConversionEdge::new("bz2", "folder", 15),
+    ConversionEdge::new("xz", "folder", 15),
     ConversionEdge::new("tar.bz2", "folder", 15),
     ConversionEdge::new("tar.xz", "folder", 15),
+    ConversionEdge::new("cbr", "folder", 15),
+    ConversionEdge::new("cb7", "folder", 15),
+    ConversionEdge::new("jar", "folder", 15),
+    ConversionEdge::new("nupkg", "folder", 15),
+    ConversionEdge::new("apks", "folder", 15),
     ConversionEdge::new("folder", "7z", 15),
 ];
 

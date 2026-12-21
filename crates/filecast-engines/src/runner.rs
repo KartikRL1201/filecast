@@ -5,7 +5,11 @@ use crate::external_extra::{
     CalibreConverter, ExifToolConverter, GhostscriptConverter, LibreOfficeConverter,
     PandocConverter, RhwpConverter, TesseractConverter, WeasyPrintConverter,
 };
+use crate::geo::GeoConverter;
 use crate::image_rs::ImageRsConverter;
+use crate::installer::find_managed_binary;
+use crate::model3d::Model3dConverter;
+use crate::palettes::PaletteConverter;
 use crate::pdf_lopdf::{PdfLopdfConverter, merge_pdfs};
 use crate::subtitles::SubtitleConverter;
 use crate::svg::SvgResvgConverter;
@@ -24,8 +28,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Looks up an executable on `$PATH` without spawning a shell.
+/// Looks up an executable in FileCast's managed engines directory, then on `$PATH`.
 pub fn find_in_path(binary: &str) -> Option<PathBuf> {
+    if let Some(managed) = find_managed_binary(binary) {
+        return Some(managed);
+    }
     let path_var = env::var_os("PATH")?;
     for dir in env::split_paths(&path_var) {
         let candidate = dir.join(binary);
@@ -79,6 +86,9 @@ impl EngineRegistry {
             Arc::new(SvgResvgConverter::new()),
             Arc::new(ArchiveConverter::new()),
             Arc::new(DataConverter::new()),
+            Arc::new(GeoConverter::new()),
+            Arc::new(Model3dConverter::new()),
+            Arc::new(PaletteConverter::new()),
             Arc::new(SubtitleConverter::new()),
             Arc::new(TextConverter::new()),
             Arc::new(PdfLopdfConverter::new()),
