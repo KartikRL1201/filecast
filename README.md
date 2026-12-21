@@ -33,28 +33,34 @@ FileCast is a fast, offline, Linux-first Rust file converter inspired by [Filee]
 
 ---
 
-## Install (KDE Plasma 6 Wayland / Linux)
+## Install (Linux)
 
 ```sh
 git clone https://github.com/KartikRL1201/filecast.git
 cd filecast
 cargo build --release
-./integrations/kde/install.sh
+./integrations/install.sh
 ```
 
-No root required. This installs:
+No root required. `./integrations/install.sh` auto-detects your installed file managers (pass `--all` to install every menu) and installs:
 - Binaries to `~/.local/bin/{filecast,filecast-donut,filecastd}`
-- Dolphin ServiceMenu (`~/.local/share/kio/servicemenus/filecast.desktop`, executable `0755`)
-- KWin 6 placement script (`filecast-donut`: borderless, `keepAbove`, centered on cursor, active Activity/desktop)
-- systemd user service (`filecastd.service`, starts automatically on login)
+- **File manager integrations:**
+  - **Dolphin (KDE)** — ServiceMenu (`0755`) + KWin 6 script (borderless, centered on cursor, active Activity/desktop)
+  - **Nautilus (GNOME Files)** — *Scripts → Convert with FileCast*
+  - **Thunar (XFCE)** — Custom Action (*Convert with FileCast*)
+  - **Nemo (Cinnamon)** — Action (*Convert with FileCast*)
+  - **Caja (MATE)** — *Scripts → Convert with FileCast*
+  - **PCManFM / PCManFM-Qt (LXDE/LXQt)** — Action (*Convert with FileCast*)
+  - **Yazi** — plugin (`filecast.yazi`; bind `run = "plugin filecast"`)
+- systemd user service (`filecastd.service`, enabled under `graphical-session.target` so it starts automatically after login with `WAYLAND_DISPLAY`/`DISPLAY` ready)
 
 To uninstall cleanly:
 
 ```sh
-./integrations/kde/install.sh --uninstall
+./integrations/install.sh --uninstall
 ```
 
-*(Note: global `Ctrl` + drag via `evdev` requires membership in the `input` group; Dolphin right-click and CLI work without it.)*
+*(Note: global `Ctrl` + drag — hold `Ctrl`, click a file, and drag slightly to pop the donut at your cursor — uses `evdev` and requires membership in the `input` group; right-click menus and CLI work everywhere without it.)*
 
 ---
 

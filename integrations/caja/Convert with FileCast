@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+BIN="${HOME}/.local/bin/filecast"
+if [[ ! -x "${BIN}" ]]; then
+    BIN="filecast"
+fi
+
+if [[ $# -gt 0 ]]; then
+    exec "${BIN}" show "$@"
+fi
+
+if [[ -n "${CAJA_SCRIPT_SELECTED_FILE_PATHS:-}" ]]; then
+    mapfile -t FILES < <(printf '%s' "${CAJA_SCRIPT_SELECTED_FILE_PATHS}" | sed '/^$/d')
+    if [[ ${#FILES[@]} -gt 0 ]]; then
+        exec "${BIN}" show "${FILES[@]}"
+    fi
+fi

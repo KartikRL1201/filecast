@@ -125,7 +125,7 @@ fn launch_donut_and_convert(state: Arc<DaemonState>, files: Vec<PathBuf>, drag: 
             }
         }
 
-        let output = cmd.stdout(Stdio::piped()).stderr(Stdio::null()).output();
+        let output = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).output();
         state.donut_open.store(false, Ordering::SeqCst);
 
         let Ok(out) = output else {
@@ -133,6 +133,12 @@ fn launch_donut_and_convert(state: Arc<DaemonState>, files: Vec<PathBuf>, drag: 
             return;
         };
         if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            eprintln!(
+                "filecastd: filecast-donut exited with {}: {}",
+                out.status,
+                err.trim()
+            );
             return;
         }
         let stdout = String::from_utf8_lossy(&out.stdout);

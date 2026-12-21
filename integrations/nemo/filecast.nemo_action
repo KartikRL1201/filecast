@@ -1,0 +1,9 @@
+[Nemo Action]
+Active=true
+Name=Convert with FileCast
+Comment=Open the FileCast radial converter menu
+Exec=__FILECAST_BIN__ show %F
+Icon-Name=transform-rotate
+Selection=notnone
+Extensions=any;
+Quote=double

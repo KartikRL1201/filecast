@@ -122,11 +122,48 @@ impl Converter for FfmpegConverter {
             ctx.input.to_string_lossy().into_owned(),
         ];
 
-        if ctx.to == "gif" {
-            args.push("-vf".into());
-            args.push("fps=12,scale=min(480\\,iw):-2:flags=lanczos".into());
-        } else if AUDIO_OUT.contains(&ctx.to) {
-            args.push("-vn".into());
+        match ctx.to {
+            "gif" => {
+                args.push("-vf".into());
+                args.push("fps=12,scale=min(480\\,iw):-2:flags=lanczos".into());
+            }
+            "m4r" => {
+                args.extend(["-vn", "-c:a", "aac", "-f", "ipod"].into_iter().map(Into::into));
+            }
+            "weba" => {
+                args.extend(["-vn", "-c:a", "libopus", "-f", "webm"].into_iter().map(Into::into));
+            }
+            "amr" => {
+                args.extend(["-vn", "-ar", "8000", "-ac", "1"].into_iter().map(Into::into));
+            }
+            "mpeg" | "mpg" => {
+                args.extend(["-c:v", "mpeg2video", "-c:a", "mp2", "-f", "mpeg"].into_iter().map(Into::into));
+            }
+            "3gp" => {
+                args.extend(
+                    ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", "-ac", "1", "-f", "3gp"]
+                        .into_iter()
+                        .map(Into::into),
+                );
+            }
+            "mxf" => {
+                args.extend(
+                    ["-r", "25", "-c:v", "mpeg2video", "-pix_fmt", "yuv422p", "-c:a", "pcm_s16le", "-ar", "48000", "-f", "mxf"]
+                        .into_iter()
+                        .map(Into::into),
+                );
+            }
+            "dv" => {
+                args.extend(
+                    ["-vf", "scale=720:480", "-r", "30000/1001", "-pix_fmt", "yuv411p", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", "-f", "dv"]
+                        .into_iter()
+                        .map(Into::into),
+                );
+            }
+            t if AUDIO_OUT.contains(&t) => {
+                args.push("-vn".into());
+            }
+            _ => {}
         }
 
         args.push(ctx.output.to_string_lossy().into_owned());
@@ -154,27 +191,88 @@ pub struct MagickConverter {
 
 impl MagickConverter {
     pub fn detect() -> Self {
-        Self {
-            bin: find_in_path("magick"),
-            edges: magick_edges().to_vec(),
-        }
+        let bin = find_in_path("magick");
+        let edges = match &bin {
+            Some(path) => build_magick_edges(path),
+            None => Vec::new(),
+        };
+        Self { bin, edges }
     }
 }
 
-fn magick_edges() -> &'static [ConversionEdge] {
-    static EDGES: OnceLock<Vec<ConversionEdge>> = OnceLock::new();
-    EDGES.get_or_init(|| {
-        let mut out = Vec::new();
-        for &from in MAGICK_IN {
-            for &to in MAGICK_OUT {
-                if from != to {
-                    // Slightly higher cost than pure-Rust `image-rs` (10) so built-in wins ties.
-                    out.push(ConversionEdge::new(from, to, 18));
-                }
+/// Queries `magick -list format` so formats without a compiled delegate (e.g., AVIF/HEIC when
+/// `libheif` is absent) are omitted instead of silently writing the source format under a fake extension.
+fn build_magick_edges(bin: &PathBuf) -> Vec<ConversionEdge> {
+    let format_table = Command::new(bin)
+        .args(["-list", "format"])
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+
+    let has_delegate = |id: &str| -> (bool, bool) {
+        if format_table.is_empty() {
+            return (true, true);
+        }
+        let key = match id {
+            "jpg" => "JPEG",
+            "tiff" => "TIFF",
+            "raw" => "DNG",
+            "jp2" => "JP2",
+            other => {
+                return delegate_caps(&format_table, &other.to_ascii_uppercase());
+            }
+        };
+        delegate_caps(&format_table, key)
+    };
+
+    let readable: Vec<&str> = MAGICK_IN
+        .iter()
+        .copied()
+        .filter(|&f| has_delegate(f).0)
+        .collect();
+    let writable: Vec<&str> = MAGICK_OUT
+        .iter()
+        .copied()
+        .filter(|&t| has_delegate(t).1)
+        .collect();
+
+    let mut out = Vec::new();
+    for &from in &readable {
+        for &to in &writable {
+            if from != to {
+                // Slightly higher cost than pure-Rust `image-rs` (10) so built-in wins ties.
+                out.push(ConversionEdge::new(from, to, 18));
             }
         }
-        out
-    })
+    }
+    out
+}
+
+fn delegate_caps(table: &str, name: &str) -> (bool, bool) {
+    for line in table.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(first) = parts.next() else {
+            continue;
+        };
+        let clean = first.trim_end_matches('*');
+        if clean.eq_ignore_ascii_case(name) {
+            // Line format: `NAME* MODULE  rw+  Description`
+            let mut mode = "";
+            for tok in parts {
+                if tok.len() == 3
+                    && tok.bytes().all(|b| matches!(b, b'r' | b'w' | b'+' | b'-'))
+                {
+                    mode = tok;
+                    break;
+                }
+            }
+            if !mode.is_empty() {
+                return (mode.contains('r'), mode.contains('w'));
+            }
+        }
+    }
+    (false, false)
 }
 
 impl Converter for MagickConverter {
@@ -232,7 +330,11 @@ impl Converter for MagickConverter {
             args.push("-resize".into());
             args.push(format!("x{h}"));
         }
-        args.push(ctx.output.to_string_lossy().into_owned());
+        let magick_fmt = match ctx.to {
+            "jpg" => "jpeg",
+            other => other,
+        };
+        args.push(format!("{magick_fmt}:{}", ctx.output.display()));
 
         run_cmd(bin, &args)?;
         Ok(vec![ctx.output.clone()])

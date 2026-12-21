@@ -245,8 +245,12 @@ impl RoutePlanner {
                 {
                     continue;
                 }
-                // Avoid looping back through already-visited formats.
-                if edge.to == from || state.path.iter().any(|s| s.from == edge.to || s.to == edge.to)
+                // Allow explicit 1-hop self-edges (e.g., `pdf -> pdf` compression), while preventing
+                // loops through already-visited formats on multi-hop routes.
+                let is_requested_self_edge = state.steps == 0 && from == to && edge.to == to;
+                if !is_requested_self_edge
+                    && (edge.to == from
+                        || state.path.iter().any(|s| s.from == edge.to || s.to == edge.to))
                 {
                     continue;
                 }

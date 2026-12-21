@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Action
+Name=Convert with FileCast
+Tooltip=Open the FileCast radial converter menu
+Icon=transform-rotate
+Profiles=filecast_profile;
+
+[X-Action-Profile filecast_profile]
+MimeTypes=all/allfiles;inode/directory;
+Exec=__FILECAST_BIN__ show %F
+Name=Default profile

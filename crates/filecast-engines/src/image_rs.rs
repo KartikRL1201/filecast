@@ -127,6 +127,16 @@ impl Converter for ImageRsConverter {
             img.to_rgb8()
                 .write_to(&mut BufWriter::new(File::create(ctx.output)?), target_fmt)
                 .map_err(|e| ConversionError::Failed(format!("BMP encode failed: {e}")))?;
+        } else if matches!(target_fmt, ImageFormat::Gif | ImageFormat::Qoi | ImageFormat::Ico) {
+            // GIF/QOI/ICO encoders reject 16-bit sources (e.g., Rgb16 PNGs from ImageMagick).
+            img.to_rgba8()
+                .write_to(&mut BufWriter::new(File::create(ctx.output)?), target_fmt)
+                .map_err(|e| ConversionError::Failed(format!("{} encode failed: {e}", ctx.to)))?;
+        } else if target_fmt == ImageFormat::Farbfeld {
+            // Farbfeld requires 16-bit RGBA pixels.
+            img.to_rgba16()
+                .write_to(&mut BufWriter::new(File::create(ctx.output)?), target_fmt)
+                .map_err(|e| ConversionError::Failed(format!("ff encode failed: {e}")))?;
         } else {
             img.write_to(&mut BufWriter::new(File::create(ctx.output)?), target_fmt)
                 .map_err(|e| ConversionError::Failed(format!("{} encode failed: {e}", ctx.to)))?;
