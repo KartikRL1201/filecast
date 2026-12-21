@@ -23,7 +23,73 @@ const KEY_LEFTSHIFT: u16 = 42;
 const KEY_RIGHTSHIFT: u16 = 54;
 const KEY_LEFTALT: u16 = 56;
 const KEY_RIGHTALT: u16 = 100;
+const KEY_CAPSLOCK: u16 = 58;
+const KEY_LEFTMETA: u16 = 125;
+const KEY_RIGHTMETA: u16 = 126;
 const BTN_LEFT: u16 = 0x110;
+
+/// Logical modifier remaps loaded from `XKB_DEFAULT_OPTIONS` or KDE's `~/.config/kxkbrc`
+/// so global drag triggers also follow swapped modifiers (e.g., `ctrl:swapcaps`, `altwin:swap_alt_win`).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ModifierRemap {
+    pub caps_is_ctrl: bool,
+    pub swap_caps_ctrl: bool,
+    pub rctrl_is_ralt: bool,
+    pub swap_alt_win: bool,
+    pub swap_lalt_lwin: bool,
+}
+
+impl ModifierRemap {
+    pub fn from_xkb_options(opts: &str) -> Self {
+        let mut r = Self::default();
+        for tok in opts.split(',').map(str::trim) {
+            match tok {
+                "ctrl:nocaps" | "caps:ctrl_modifier" => r.caps_is_ctrl = true,
+                "ctrl:swapcaps" => r.swap_caps_ctrl = true,
+                "ctrl:rctrl_ralt" => r.rctrl_is_ralt = true,
+                "altwin:swap_alt_win" => r.swap_alt_win = true,
+                "altwin:swap_lalt_lwin" => r.swap_lalt_lwin = true,
+                _ => {}
+            }
+        }
+        r
+    }
+
+    pub fn detect() -> Self {
+        if let Ok(env_opts) = std::env::var("XKB_DEFAULT_OPTIONS")
+            && !env_opts.trim().is_empty()
+        {
+            return Self::from_xkb_options(&env_opts);
+        }
+        let cfg_home = std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
+        if let Some(path) = cfg_home.map(|d| d.join("kxkbrc"))
+            && let Ok(text) = fs::read_to_string(path)
+        {
+            for line in text.lines() {
+                if let Some(val) = line.trim().strip_prefix("Options=") {
+                    return Self::from_xkb_options(val);
+                }
+            }
+        }
+        Self::default()
+    }
+
+    fn resolve_key(self, code: u16) -> u16 {
+        match code {
+            KEY_CAPSLOCK if self.swap_caps_ctrl || self.caps_is_ctrl => KEY_LEFTCTRL,
+            KEY_LEFTCTRL if self.swap_caps_ctrl => KEY_CAPSLOCK,
+            KEY_RIGHTCTRL if self.rctrl_is_ralt => KEY_RIGHTALT,
+            KEY_LEFTALT if self.swap_alt_win || self.swap_lalt_lwin => KEY_LEFTMETA,
+            KEY_LEFTMETA if self.swap_alt_win || self.swap_lalt_lwin => KEY_LEFTALT,
+            KEY_RIGHTALT if self.swap_alt_win => KEY_RIGHTMETA,
+            KEY_RIGHTMETA if self.swap_alt_win => KEY_RIGHTALT,
+            other => other,
+        }
+    }
+}
 
 /// Exact layout of Linux `struct input_event` on 64-bit platforms (`24` bytes).
 #[repr(C)]
@@ -50,6 +116,7 @@ pub struct GestureState {
     pub last_abs_x: Option<i32>,
     pub last_abs_y: Option<i32>,
     pub fired_this_drag: bool,
+    pub remap: ModifierRemap,
 }
 
 impl GestureState {
@@ -65,7 +132,7 @@ impl GestureState {
 
     pub fn feed_event(&mut self, ev_type: u16, code: u16, value: i32, cfg: &TriggerConfig) -> bool {
         match ev_type {
-            EV_KEY => match code {
+            EV_KEY => match self.remap.resolve_key(code) {
                 KEY_LEFTCTRL | KEY_RIGHTCTRL => self.ctrl = value != 0,
                 KEY_LEFTSHIFT | KEY_RIGHTSHIFT => self.shift = value != 0,
                 KEY_LEFTALT | KEY_RIGHTALT => self.alt = value != 0,
@@ -175,7 +242,10 @@ where
         .spawn(move || {
             use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
-            let mut state = GestureState::default();
+            let mut state = GestureState {
+                remap: ModifierRemap::detect(),
+                ..Default::default()
+            };
             let mut buf = [0u8; EVENT_SIZE * 16];
 
             while !stop.load(Ordering::Relaxed) {
@@ -259,5 +329,24 @@ mod tests {
         let mut st = GestureState::default();
         assert!(!st.feed_event(EV_KEY, BTN_LEFT, 1, &cfg));
         assert!(!st.feed_event(EV_REL, REL_X, 100, &cfg));
+    }
+
+    #[test]
+    fn respects_xkb_ctrl_swapcaps_modifier_remap() {
+        let cfg = TriggerConfig::default();
+        let mut st = GestureState {
+            remap: ModifierRemap::from_xkb_options("ctrl:swapcaps"),
+            ..Default::default()
+        };
+        // Physical Left Ctrl is now Caps Lock -> does not trigger.
+        assert!(!st.feed_event(EV_KEY, KEY_LEFTCTRL, 1, &cfg));
+        assert!(!st.feed_event(EV_KEY, BTN_LEFT, 1, &cfg));
+        assert!(!st.feed_event(EV_REL, REL_X, 30, &cfg));
+        assert!(!st.feed_event(EV_KEY, BTN_LEFT, 0, &cfg));
+        assert!(!st.feed_event(EV_KEY, KEY_LEFTCTRL, 0, &cfg));
+        // Physical Caps Lock is now logical Ctrl -> triggers.
+        assert!(!st.feed_event(EV_KEY, KEY_CAPSLOCK, 1, &cfg));
+        assert!(!st.feed_event(EV_KEY, BTN_LEFT, 1, &cfg));
+        assert!(st.feed_event(EV_REL, REL_X, 30, &cfg));
     }
 }

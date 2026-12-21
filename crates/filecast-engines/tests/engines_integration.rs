@@ -238,3 +238,86 @@ fn pdf_merge_and_split_round_trip() {
     assert_eq!(split_out.outputs.len(), 2);
     assert!(split_out.outputs.iter().all(|p| p.exists()));
 }
+
+#[test]
+fn subtitle_srt_vtt_ass_lrc_round_trips() {
+    let dir = tempfile::tempdir().unwrap();
+    let srt = dir.path().join("captions.srt");
+    fs::write(
+        &srt,
+        "1\n00:00:01,250 --> 00:00:04,500\nHello FileCast!\n\n2\n00:00:05,000 --> 00:00:08,000\nSecond line\n",
+    )
+    .unwrap();
+
+    let registry = EngineRegistry::with_defaults();
+    for target in ["vtt", "ass", "lrc", "txt"] {
+        let req = JobRequest {
+            inputs: vec![srt.clone()],
+            target_format: target.into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        };
+        let res = registry.execute_job(&req, &[]);
+        let outcome = &res.outcomes[0];
+        assert!(outcome.error.is_none(), "{target} failed: {:?}", outcome.error);
+        let body = fs::read_to_string(&outcome.outputs[0]).unwrap();
+        assert!(body.contains("Hello FileCast!"), "{target} body:\n{body}");
+    }
+
+    let vtt = dir.path().join("captions.vtt");
+    let back_req = JobRequest {
+        inputs: vec![vtt],
+        target_format: "srt".into(),
+        options: ConversionOptions::default(),
+        output: OutputRule {
+            folder_mode: FolderMode::Subfolder,
+            subfolder_name: "roundtrip".into(),
+            ..Default::default()
+        },
+    };
+    let back_res = registry.execute_job(&back_req, &[]);
+    assert!(back_res.outcomes[0].error.is_none());
+    let back_srt = fs::read_to_string(&back_res.outcomes[0].outputs[0]).unwrap();
+    assert!(back_srt.contains("00:00:01,250 --> 00:00:04,500"));
+}
+
+#[test]
+fn ghostscript_and_libreoffice_multi_hop_when_installed() {
+    let registry = EngineRegistry::with_defaults();
+    let dir = tempfile::tempdir().unwrap();
+
+    if registry.by_id("ghostscript").is_some_and(|e| e.is_available()) {
+        let pdf = dir.path().join("gs_test.pdf");
+        write_test_pdf(&pdf, "Ghostscript Test");
+        let req = JobRequest {
+            inputs: vec![pdf],
+            target_format: "png".into(),
+            options: ConversionOptions {
+                dpi: Some(72),
+                ..Default::default()
+            },
+            output: OutputRule::default(),
+        };
+        let res = registry.execute_job(&req, &[]);
+        let o = &res.outcomes[0];
+        assert!(o.error.is_none(), "gs pdf->png failed: {:?}", o.error);
+        assert!(o.outputs[0].exists());
+    }
+
+    if registry.by_id("libreoffice").is_some_and(|e| e.is_available())
+        && registry.by_id("ghostscript").is_some_and(|e| e.is_available())
+    {
+        let rtf = dir.path().join("slide_note.rtf");
+        fs::write(&rtf, r"{\rtf1\ansi Hello LibreOffice!}").unwrap();
+        let req = JobRequest {
+            inputs: vec![rtf],
+            target_format: "png".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        };
+        let res = registry.execute_job(&req, &[]);
+        let o = &res.outcomes[0];
+        assert!(o.error.is_none(), "lo rtf->pdf->png failed: {:?}", o.error);
+        assert!(o.outputs[0].exists());
+    }
+}

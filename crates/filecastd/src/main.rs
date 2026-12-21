@@ -1,10 +1,12 @@
 mod evdev_trigger;
+mod watch;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use filecast_core::config::Config;
 use filecast_core::job::{ConversionOptions, JobRequest, JobResult};
 use filecast_core::presets::OutputRule;
+use filecast_platform::history::{HistoryEntry, append_entry};
 use filecast_platform::ipc::{IpcRequest, IpcResponse};
 use filecast_platform::paths::{
     ensure_private_dir, lock_path, runtime_dir, runtime_socket_path, xdg_cache_home,
@@ -210,6 +212,15 @@ fn run_worker(state: Arc<DaemonState>, req: JobRequest) {
 
     match res {
         Ok(job_res) => {
+            for o in &job_res.outcomes {
+                append_entry(&HistoryEntry::now(
+                    vec![o.input.clone()],
+                    o.outputs.clone(),
+                    req.target_format.clone(),
+                    o.route.clone(),
+                    o.error.clone(),
+                ));
+            }
             let errs: Vec<&str> = job_res
                 .outcomes
                 .iter()
@@ -374,6 +385,7 @@ fn main() -> Result<()> {
     let cfg = Config::load_or_default(cli.config.as_deref())
         .context("failed to load FileCast configuration")?;
     let trigger_cfg = cfg.trigger.clone();
+    let watch_rules = cfg.watch.clone();
 
     let state = Arc::new(DaemonState {
         config: RwLock::new(cfg),
@@ -401,6 +413,34 @@ fn main() -> Result<()> {
         } else {
             eprintln!("filecastd: evdev inactive (no readable /dev/input/event* devices)");
         }
+    }
+
+    if !watch_rules.is_empty() {
+        let w_state = Arc::clone(&state);
+        watch::spawn_watchers(
+            watch_rules,
+            Arc::clone(&state.paused),
+            Arc::clone(&state.stop),
+            move |path, rule| {
+                let output_rule = w_state.config.read().unwrap().output.clone();
+                let st = Arc::clone(&w_state);
+                std::thread::spawn(move || {
+                    run_worker(
+                        st,
+                        JobRequest {
+                            inputs: vec![path],
+                            target_format: rule.target_format,
+                            options: ConversionOptions {
+                                quality: rule.quality,
+                                ..Default::default()
+                            },
+                            output: output_rule,
+                        },
+                    );
+                });
+            },
+        );
+        eprintln!("filecastd: watch folders active");
     }
 
     let sock_path = runtime_socket_path();

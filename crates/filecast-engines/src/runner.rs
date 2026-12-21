@@ -1,8 +1,13 @@
 use crate::archive::ArchiveConverter;
 use crate::data::DataConverter;
 use crate::external::{FfmpegConverter, MagickConverter, SevenZipConverter};
+use crate::external_extra::{
+    CalibreConverter, ExifToolConverter, GhostscriptConverter, LibreOfficeConverter,
+    PandocConverter, RhwpConverter, TesseractConverter, WeasyPrintConverter,
+};
 use crate::image_rs::ImageRsConverter;
 use crate::pdf_lopdf::{PdfLopdfConverter, merge_pdfs};
+use crate::subtitles::SubtitleConverter;
 use crate::svg::SvgResvgConverter;
 use crate::text::TextConverter;
 use filecast_core::formats::{FORMAT_FOLDER, FormatCategory, FormatRegistry, detect_format};
@@ -74,10 +79,19 @@ impl EngineRegistry {
             Arc::new(SvgResvgConverter::new()),
             Arc::new(ArchiveConverter::new()),
             Arc::new(DataConverter::new()),
+            Arc::new(SubtitleConverter::new()),
             Arc::new(TextConverter::new()),
             Arc::new(PdfLopdfConverter::new()),
             Arc::new(MagickConverter::detect()),
             Arc::new(FfmpegConverter::detect()),
+            Arc::new(GhostscriptConverter::detect()),
+            Arc::new(LibreOfficeConverter::detect()),
+            Arc::new(PandocConverter::detect()),
+            Arc::new(CalibreConverter::detect()),
+            Arc::new(RhwpConverter::detect()),
+            Arc::new(WeasyPrintConverter::detect()),
+            Arc::new(TesseractConverter::detect()),
+            Arc::new(ExifToolConverter::detect()),
             Arc::new(SevenZipConverter::detect()),
         ];
         Self { converters }

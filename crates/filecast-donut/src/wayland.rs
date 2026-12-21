@@ -314,22 +314,27 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandApp {
                 fd,
                 size,
             } => {
-                // SAFETY: compositor provides a valid XKB v1 keymap fd of length `size`.
-                let mut file = std::fs::File::from(fd);
-                let mut bytes = vec![0u8; size as usize];
-                if file.read_exact(&mut bytes).is_ok() {
-                    if let Some(end) = bytes.iter().position(|&b| b == 0) {
-                        bytes.truncate(end);
-                    }
-                    if let Ok(keymap_str) = std::str::from_utf8(&bytes)
-                        && let Some(keymap) = xkb::Keymap::new_from_string(
+                // Wayland wl_keyboard v7+ requires mapping the keymap fd with MAP_PRIVATE.
+                // `xkb::Keymap::new_from_fd` uses `map_copy_read_only` (MAP_PRIVATE).
+                if size > 1 {
+                    match unsafe {
+                        xkb::Keymap::new_from_fd(
                             &app.xkb_context,
-                            keymap_str.to_string(),
+                            fd,
+                            size as usize,
                             xkb::KEYMAP_FORMAT_TEXT_V1,
                             xkb::KEYMAP_COMPILE_NO_FLAGS,
                         )
-                    {
-                        app.xkb_state = Some(xkb::State::new(&keymap));
+                    } {
+                        Ok(Some(keymap)) => {
+                            app.xkb_state = Some(xkb::State::new(&keymap));
+                        }
+                        Ok(None) => {
+                            eprintln!("filecast-donut: compositor keymap failed to compile");
+                        }
+                        Err(e) => {
+                            eprintln!("filecast-donut: failed to map compositor keymap: {e}");
+                        }
                     }
                 }
             }
@@ -358,28 +363,25 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandApp {
                 state: WEnum::Value(wl_keyboard::KeyState::Pressed),
                 ..
             } => {
-                // Translate physical evdev keycode (+8 for XKB) through the active compositor keymap
-                // so remaps like `caps:escape` / `caps:swapescape` work seamlessly.
-                let sym = app
+                // Translate every physical evdev keycode (+8 for XKB) through the active compositor
+                // keymap so ALL controls respond to logical keysyms, never physical positions.
+                let Some(sym) = app
                     .xkb_state
                     .as_ref()
-                    .map(|st| st.key_get_one_sym(xkb::Keycode::new(key + 8)).raw());
+                    .map(|st| st.key_get_one_sym(xkb::Keycode::new(key + 8)).raw())
+                else {
+                    return;
+                };
 
                 match sym {
-                    Some(KEYSYM_ESCAPE) | None if sym == Some(KEYSYM_ESCAPE) || (sym.is_none() && key == 1) => {
+                    KEYSYM_ESCAPE => {
                         app.state.cancel();
                         app.done = true;
                     }
-                    Some(KEYSYM_TAB | KEYSYM_ISO_LEFT_TAB) | None
-                        if matches!(sym, Some(KEYSYM_TAB | KEYSYM_ISO_LEFT_TAB))
-                            || (sym.is_none() && key == 15) =>
-                    {
+                    KEYSYM_TAB | KEYSYM_ISO_LEFT_TAB => {
                         app.state.flip_face();
                     }
-                    Some(KEYSYM_RETURN | KEYSYM_KP_ENTER) | None
-                        if matches!(sym, Some(KEYSYM_RETURN | KEYSYM_KP_ENTER))
-                            || (sym.is_none() && key == 28) =>
-                    {
+                    KEYSYM_RETURN | KEYSYM_KP_ENTER => {
                         app.state.commit_at_pointer();
                         if app.state.selection.is_some() {
                             app.done = true;

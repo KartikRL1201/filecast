@@ -8,10 +8,19 @@ engine_priority = [
     "svg-resvg",
     "archive-rs",
     "data-rs",
+    "subtitles-rs",
     "text-rs",
     "pdf-lopdf",
+    "ghostscript",
     "magick",
     "ffmpeg",
+    "rhwp",
+    "weasyprint",
+    "pandoc",
+    "calibre",
+    "libreoffice",
+    "tesseract",
+    "exiftool",
     "7z",
 ]
 reduce_motion = false
@@ -183,6 +192,96 @@ id = "pdf-split"
 label = "Split PDF"
 target_format = "folder"
 
+[[presets]]
+id = "doc-docx"
+label = "DOCX"
+target_format = "docx"
+
+[[presets]]
+id = "doc-odt"
+label = "ODT"
+target_format = "odt"
+
+[[presets]]
+id = "doc-rtf"
+label = "RTF"
+target_format = "rtf"
+
+[[presets]]
+id = "doc-txt"
+label = "TXT"
+target_format = "txt"
+
+[[presets]]
+id = "doc-md"
+label = "MD"
+target_format = "md"
+
+[[presets]]
+id = "sheet-xlsx"
+label = "XLSX"
+target_format = "xlsx"
+
+[[presets]]
+id = "sheet-ods"
+label = "ODS"
+target_format = "ods"
+
+[[presets]]
+id = "slides-pptx"
+label = "PPTX"
+target_format = "pptx"
+
+[[presets]]
+id = "slides-odp"
+label = "ODP"
+target_format = "odp"
+
+[[presets]]
+id = "ebook-epub"
+label = "EPUB"
+target_format = "epub"
+
+[[presets]]
+id = "ebook-mobi"
+label = "MOBI"
+target_format = "mobi"
+
+[[presets]]
+id = "ebook-azw3"
+label = "AZW3"
+target_format = "azw3"
+
+[[presets]]
+id = "hwp-hwpx"
+label = "HWPX"
+target_format = "hwpx"
+
+[[presets]]
+id = "hwp-hwp"
+label = "HWP"
+target_format = "hwp"
+
+[[presets]]
+id = "sub-srt"
+label = "SRT"
+target_format = "srt"
+
+[[presets]]
+id = "sub-vtt"
+label = "VTT"
+target_format = "vtt"
+
+[[presets]]
+id = "sub-ass"
+label = "ASS"
+target_format = "ass"
+
+[[presets]]
+id = "sub-lrc"
+label = "LRC"
+target_format = "lrc"
+
 # --- Donut Profiles ---
 
 [[profiles]]
@@ -190,7 +289,49 @@ id = "images"
 name = "Images"
 categories = ["image", "vector"]
 front_presets = ["img-jpg", "img-png", "img-webp", "doc-pdf", "img-ico", "arc-zip"]
-back_presets = ["img-avif", "img-bmp", "img-tiff", "img-qoi", "vid-gif"]
+back_presets = ["img-avif", "img-bmp", "img-tiff", "img-qoi", "vid-gif", "doc-txt"]
+
+[[profiles]]
+id = "presentations"
+name = "Slides"
+categories = ["presentation"]
+front_presets = ["doc-pdf", "img-png", "img-jpg", "slides-odp", "slides-pptx", "arc-zip"]
+back_presets = ["img-webp", "img-tiff"]
+
+[[profiles]]
+id = "documents"
+name = "Docs"
+categories = ["document"]
+front_presets = ["doc-pdf", "doc-docx", "doc-odt", "doc-txt", "text-html", "arc-zip"]
+back_presets = ["doc-rtf", "img-png"]
+
+[[profiles]]
+id = "spreadsheets"
+name = "Sheets"
+categories = ["spreadsheet"]
+front_presets = ["doc-pdf", "sheet-xlsx", "sheet-ods", "data-csv", "text-html", "arc-zip"]
+back_presets = ["img-png"]
+
+[[profiles]]
+id = "hwp"
+name = "HWP"
+categories = ["hwp"]
+front_presets = ["doc-pdf", "hwp-hwpx", "hwp-hwp", "doc-txt", "text-html", "arc-zip"]
+back_presets = ["doc-md"]
+
+[[profiles]]
+id = "ebooks"
+name = "E-books"
+categories = ["ebook"]
+front_presets = ["doc-pdf", "ebook-epub", "ebook-mobi", "ebook-azw3", "doc-txt", "arc-zip"]
+back_presets = ["text-html", "doc-docx"]
+
+[[profiles]]
+id = "subtitles"
+name = "Subtitles"
+categories = ["subtitle"]
+front_presets = ["sub-srt", "sub-vtt", "sub-ass", "sub-lrc", "doc-txt", "arc-zip"]
+back_presets = []
 
 [[profiles]]
 id = "video"
@@ -231,8 +372,8 @@ back_presets = []
 id = "text"
 name = "Text & Markup"
 categories = ["text"]
-front_presets = ["text-html", "arc-zip"]
-back_presets = []
+front_presets = ["text-html", "doc-pdf", "doc-docx", "doc-txt", "arc-zip"]
+back_presets = ["doc-md", "ebook-epub"]
 
 [[profiles]]
 id = "mixed"

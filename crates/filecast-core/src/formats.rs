@@ -142,13 +142,19 @@ impl FormatRegistry {
         FileFormat::new("doc", "Word (DOC)", FormatCategory::Document, &["doc"], false),
         FileFormat::new("odt", "ODT", FormatCategory::Document, &["odt"], true),
         FileFormat::new("rtf", "RTF", FormatCategory::Document, &["rtf"], true),
+        FileFormat::new("wps", "WPS Document", FormatCategory::Document, &["wps"], false),
+        FileFormat::new("wpd", "WordPerfect", FormatCategory::Document, &["wpd"], false),
+        FileFormat::new("pages", "Apple Pages", FormatCategory::Document, &["pages"], false),
         FileFormat::new("eml", "Email (EML)", FormatCategory::Document, &["eml"], true),
         FileFormat::new("msg", "Outlook MSG", FormatCategory::Document, &["msg"], false),
         // Spreadsheets
         FileFormat::new("xlsx", "Excel (XLSX)", FormatCategory::Spreadsheet, &["xlsx"], true),
+        FileFormat::new("xlsm", "Excel (XLSM)", FormatCategory::Spreadsheet, &["xlsm"], false),
+        FileFormat::new("xlsb", "Excel (XLSB)", FormatCategory::Spreadsheet, &["xlsb"], false),
         FileFormat::new("xls", "Excel (XLS)", FormatCategory::Spreadsheet, &["xls"], false),
         FileFormat::new("ods", "ODS", FormatCategory::Spreadsheet, &["ods"], true),
         FileFormat::new("tsv", "TSV", FormatCategory::Spreadsheet, &["tsv"], true),
+        FileFormat::new("numbers", "Apple Numbers", FormatCategory::Spreadsheet, &["numbers"], false),
         // Presentations
         FileFormat::new(
             "pptx",
@@ -159,6 +165,7 @@ impl FormatRegistry {
         ),
         FileFormat::new("ppt", "PowerPoint (PPT)", FormatCategory::Presentation, &["ppt"], false),
         FileFormat::new("odp", "ODP", FormatCategory::Presentation, &["odp"], true),
+        FileFormat::new("key", "Apple Keynote", FormatCategory::Presentation, &["key"], false),
         // HWP
         FileFormat::new("hwp", "HWP", FormatCategory::Hwp, &["hwp"], true),
         FileFormat::new("hwpx", "HWPX", FormatCategory::Hwp, &["hwpx"], true),
@@ -182,8 +189,13 @@ impl FormatRegistry {
         FileFormat::new("mobi", "MOBI", FormatCategory::Ebook, &["mobi"], true),
         FileFormat::new("azw3", "AZW3", FormatCategory::Ebook, &["azw3", "azw"], true),
         FileFormat::new("fb2", "FB2", FormatCategory::Ebook, &["fb2"], true),
+        FileFormat::new("lit", "LIT", FormatCategory::Ebook, &["lit"], false),
+        FileFormat::new("lrf", "LRF", FormatCategory::Ebook, &["lrf"], false),
+        FileFormat::new("chm", "CHM", FormatCategory::Ebook, &["chm"], false),
+        FileFormat::new("pdb", "PDB", FormatCategory::Ebook, &["pdb"], false),
         FileFormat::new("cbz", "CBZ", FormatCategory::Ebook, &["cbz"], true),
         FileFormat::new("cbr", "CBR", FormatCategory::Ebook, &["cbr"], false),
+        FileFormat::new("cb7", "CB7", FormatCategory::Ebook, &["cb7"], false),
         // Video
         FileFormat::new("mp4", "MP4", FormatCategory::Video, &["mp4", "m4v"], true),
         FileFormat::new("mov", "MOV", FormatCategory::Video, &["mov"], true),
@@ -211,6 +223,9 @@ impl FormatRegistry {
         FileFormat::new("srt", "SRT", FormatCategory::Subtitle, &["srt"], true),
         FileFormat::new("ass", "ASS/SSA", FormatCategory::Subtitle, &["ass", "ssa"], true),
         FileFormat::new("vtt", "WebVTT", FormatCategory::Subtitle, &["vtt"], true),
+        FileFormat::new("lrc", "LRC", FormatCategory::Subtitle, &["lrc"], true),
+        FileFormat::new("smi", "SAMI", FormatCategory::Subtitle, &["smi"], false),
+        FileFormat::new("ttml", "TTML", FormatCategory::Subtitle, &["ttml"], false),
         // Archives
         FileFormat::new("zip", "ZIP", FormatCategory::Archive, &["zip"], true),
         FileFormat::new("tar", "TAR", FormatCategory::Archive, &["tar"], true),

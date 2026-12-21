@@ -118,6 +118,16 @@ impl Default for TriggerConfig {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WatchRule {
+    pub dir: PathBuf,
+    pub target_format: String,
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    #[serde(default)]
+    pub quality: Option<u8>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Config {
     #[serde(default)]
@@ -128,6 +138,8 @@ pub struct Config {
     pub donut: DonutConfig,
     #[serde(default)]
     pub trigger: TriggerConfig,
+    #[serde(default)]
+    pub watch: Vec<WatchRule>,
     #[serde(default)]
     pub presets: Vec<Preset>,
     #[serde(default)]

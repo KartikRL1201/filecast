@@ -121,6 +121,13 @@ enum Commands {
     /// Gracefully stop the running filecastd daemon
     Quit,
 
+    /// Show recent conversion history
+    History {
+        /// Maximum number of entries to show
+        #[arg(short, long, default_value_t = 20)]
+        limit: usize,
+    },
+
     /// Internal worker mode: reads a JobRequest JSON on stdin, outputs JobResult JSON on stdout
     Worker,
 }
@@ -420,6 +427,28 @@ fn main() -> Result<()> {
             IpcResponse::Error { message } => bail!("{message}"),
             _ => {}
         },
+
+        Commands::History { limit } => {
+            let entries = filecast_platform::history::read_recent(limit);
+            if entries.is_empty() {
+                println!("No conversion history yet.");
+            } else {
+                for e in entries {
+                    let status = if e.error.is_some() { "ERR " } else { "OK  " };
+                    let inp = e
+                        .inputs
+                        .first()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default();
+                    let route = e.route.join(" | ");
+                    if let Some(err) = e.error {
+                        println!("{status} {inp} -> {}  ({err})", e.target_format);
+                    } else {
+                        println!("{status} {inp} -> {}  [{route}]", e.target_format);
+                    }
+                }
+            }
+        }
 
         Commands::Worker => {
             let mut input = String::new();
