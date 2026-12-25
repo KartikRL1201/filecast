@@ -189,16 +189,18 @@ impl Converter for LibreOfficeConverter {
     }
 }
 
-// --- Poppler (fast lossless PDF -> TXT / HTML) ---
+// --- Poppler (fast lossless PDF -> TXT / HTML / SVG) ---
 
 const POPPLER_EDGES: &[ConversionEdge] = &[
     ConversionEdge::new("pdf", "txt", 8),
     ConversionEdge::new("pdf", "html", 10),
+    ConversionEdge::new("pdf", "svg", 10),
 ];
 
 pub struct PopplerConverter {
     pdftotext: Option<PathBuf>,
     pdftohtml: Option<PathBuf>,
+    pdftocairo: Option<PathBuf>,
 }
 
 impl PopplerConverter {
@@ -206,6 +208,7 @@ impl PopplerConverter {
         Self {
             pdftotext: find_in_path("pdftotext"),
             pdftohtml: find_in_path("pdftohtml"),
+            pdftocairo: find_in_path("pdftocairo"),
         }
     }
 }
@@ -216,11 +219,11 @@ impl Converter for PopplerConverter {
     }
 
     fn description(&self) -> &'static str {
-        "External lossless multi-page PDF text/HTML extractor (pdftotext / pdftohtml)"
+        "External lossless multi-page PDF text/HTML/SVG extractor (poppler)"
     }
 
     fn is_available(&self) -> bool {
-        self.pdftotext.is_some() || self.pdftohtml.is_some()
+        self.pdftotext.is_some() || self.pdftohtml.is_some() || self.pdftocairo.is_some()
     }
 
     fn max_concurrency(&self) -> usize {
@@ -256,6 +259,24 @@ impl Converter for PopplerConverter {
                 let args = vec![
                     "-s".into(),
                     "-noframes".into(),
+                    ctx.input.to_string_lossy().into_owned(),
+                    ctx.output.to_string_lossy().into_owned(),
+                ];
+                run_cmd(bin, &args)?;
+                Ok(vec![ctx.output.clone()])
+            }
+            "svg" => {
+                let bin = self.pdftocairo.as_ref().ok_or_else(|| {
+                    ConversionError::EngineUnavailable {
+                        engine: "pdftocairo".into(),
+                    }
+                })?;
+                let args = vec![
+                    "-svg".into(),
+                    "-f".into(),
+                    "1".into(),
+                    "-l".into(),
+                    "1".into(),
                     ctx.input.to_string_lossy().into_owned(),
                     ctx.output.to_string_lossy().into_owned(),
                 ];

@@ -599,3 +599,221 @@ fn pdf_converts_directly_to_docx_txt_html_and_pptx() {
         }
     }
 }
+
+#[test]
+fn office_ooxml_xlsx_tsv_docx_pptx_and_html_tables() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let registry = EngineRegistry::with_defaults();
+
+    // 1. CSV -> XLSX -> TSV -> JSON pure-Rust round trip
+    let csv = dir.path().join("sales.csv");
+    fs::write(&csv, "item,qty\nApple,12\nPear,7\n").unwrap();
+    let xlsx_res = registry.execute_job(
+        &JobRequest {
+            inputs: vec![csv],
+            target_format: "xlsx".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(xlsx_res.outcomes[0].error.is_none(), "{:?}", xlsx_res.outcomes[0].error);
+    assert!(xlsx_res.outcomes[0].route[0].contains("office-rs"));
+    let xlsx_path = xlsx_res.outcomes[0].outputs[0].clone();
+
+    let tsv_res = registry.execute_job(
+        &JobRequest {
+            inputs: vec![xlsx_path.clone()],
+            target_format: "tsv".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(tsv_res.outcomes[0].error.is_none(), "{:?}", tsv_res.outcomes[0].error);
+    let tsv_body = fs::read_to_string(&tsv_res.outcomes[0].outputs[0]).unwrap();
+    assert!(tsv_body.contains("Apple\t12"));
+
+    let json_res = registry.execute_job(
+        &JobRequest {
+            inputs: vec![xlsx_path],
+            target_format: "json".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(json_res.outcomes[0].error.is_none());
+    assert!(fs::read_to_string(&json_res.outcomes[0].outputs[0]).unwrap().contains("Pear"));
+
+    // 2. Minimal DOCX with Heading, paragraph, and table -> MD / HTML / XLSX
+    let docx = dir.path().join("memo.docx");
+    {
+        let f = fs::File::create(&docx).unwrap();
+        let mut z = zip::ZipWriter::new(f);
+        z.start_file("word/document.xml", zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(br#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Report</w:t></w:r></w:p><w:p><w:r><w:t>Body text here.</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Name</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Score</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>Ada</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>99</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>"#).unwrap();
+        z.finish().unwrap();
+    }
+    for (target, needle) in [("md", "# Report"), ("txt", "Body text here."), ("html", "<h1>Report</h1>")] {
+        let r = registry.execute_job(
+            &JobRequest {
+                inputs: vec![docx.clone()],
+                target_format: target.into(),
+                options: ConversionOptions::default(),
+                output: OutputRule::default(),
+            },
+            &[],
+        );
+        assert!(r.outcomes[0].error.is_none(), "docx->{target}: {:?}", r.outcomes[0].error);
+        assert!(fs::read_to_string(&r.outcomes[0].outputs[0]).unwrap().contains(needle));
+    }
+    let docx_xlsx = registry.execute_job(
+        &JobRequest {
+            inputs: vec![docx],
+            target_format: "xlsx".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(docx_xlsx.outcomes[0].error.is_none(), "{:?}", docx_xlsx.outcomes[0].error);
+    assert!(docx_xlsx.outcomes[0].outputs[0].exists());
+
+    // 3. Minimal PPTX (2 slides + note) -> MD
+    let pptx = dir.path().join("talk.pptx");
+    {
+        let f = fs::File::create(&pptx).unwrap();
+        let mut z = zip::ZipWriter::new(f);
+        z.start_file("ppt/slides/slide1.xml", zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(br#"<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Intro Slide</a:t></a:r></a:p><a:p><a:r><a:t>Key point</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#).unwrap();
+        z.start_file("ppt/slides/slide2.xml", zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(br#"<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Wrap Up</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"#).unwrap();
+        z.start_file("ppt/notesSlides/notesSlide1.xml", zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(br#"<p:notes xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Say hello slowly.</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>"#).unwrap();
+        z.finish().unwrap();
+    }
+    let pptx_md = registry.execute_job(
+        &JobRequest {
+            inputs: vec![pptx],
+            target_format: "md".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(pptx_md.outcomes[0].error.is_none(), "{:?}", pptx_md.outcomes[0].error);
+    let md_out = fs::read_to_string(&pptx_md.outcomes[0].outputs[0]).unwrap();
+    assert!(md_out.contains("# Intro Slide"));
+    assert!(md_out.contains("Say hello slowly."));
+    assert!(md_out.contains("---"));
+    assert!(md_out.contains("## Wrap Up"));
+
+    // 4. HTML table -> XLSX
+    let html = dir.path().join("tbl.html");
+    fs::write(&html, "<html><body><table><tr><th>K</th><th>V</th></tr><tr><td>A</td><td>1</td></tr></table></body></html>").unwrap();
+    let html_xlsx = registry.execute_job(
+        &JobRequest {
+            inputs: vec![html],
+            target_format: "xlsx".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(html_xlsx.outcomes[0].error.is_none(), "{:?}", html_xlsx.outcomes[0].error);
+
+    // 5. DirectOnly guard: images must NEVER route to xlsx through PDF/DOCX!
+    let planner = registry.planner(&[]);
+    assert!(
+        planner
+            .plan(
+                "png",
+                "xlsx",
+                filecast_core::planner::PlanRequest {
+                    source_is_image: true,
+                    ..Default::default()
+                }
+            )
+            .is_none()
+    );
+}
+
+#[test]
+fn pdf_to_svg_and_tables_when_poppler_installed() {
+    let registry = EngineRegistry::with_defaults();
+    if !registry.by_id("poppler").is_some_and(|e| e.is_available()) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let pdf = dir.path().join("table.pdf");
+    let mut doc = Document::with_version("1.5");
+    let pages_id = doc.new_object_id();
+    let font_id = doc.add_object(Dictionary::from_iter([
+        ("Type", "Font".into()),
+        ("Subtype", "Type1".into()),
+        ("BaseFont", "Courier".into()),
+    ]));
+    let resources_id = doc.add_object(Dictionary::from_iter([(
+        "Font",
+        Dictionary::from_iter([("F1", font_id.into())]).into(),
+    )]));
+    let content = Content {
+        operations: vec![
+            Operation::new("BT", vec![]),
+            Operation::new("Tf", vec!["F1".into(), 12.into()]),
+            Operation::new("Td", vec![50.into(), 700.into()]),
+            Operation::new("Tj", vec![Object::string_literal("Item      Price")]),
+            Operation::new("Td", vec![0.into(), (-18).into()]),
+            Operation::new("Tj", vec![Object::string_literal("Widget    42")]),
+            Operation::new("ET", vec![]),
+        ],
+    };
+    let content_id = doc.add_object(Stream::new(Dictionary::new(), content.encode().unwrap()));
+    let page_id = doc.add_object(Dictionary::from_iter([
+        ("Type", "Page".into()),
+        ("Parent", pages_id.into()),
+        ("MediaBox", vec![0.into(), 0.into(), 612.into(), 792.into()].into()),
+        ("Contents", content_id.into()),
+        ("Resources", resources_id.into()),
+    ]));
+    doc.objects.insert(
+        pages_id,
+        Object::Dictionary(Dictionary::from_iter([
+            ("Type", "Pages".into()),
+            ("Kids", vec![page_id.into()].into()),
+            ("Count", 1.into()),
+        ])),
+    );
+    let catalog_id = doc.add_object(Dictionary::from_iter([
+        ("Type", "Catalog".into()),
+        ("Pages", pages_id.into()),
+    ]));
+    doc.trailer.set("Root", catalog_id);
+    doc.save(&pdf).unwrap();
+
+    let svg_res = registry.execute_job(
+        &JobRequest {
+            inputs: vec![pdf.clone()],
+            target_format: "svg".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(svg_res.outcomes[0].error.is_none(), "{:?}", svg_res.outcomes[0].error);
+    assert!(fs::read_to_string(&svg_res.outcomes[0].outputs[0]).unwrap().contains("<svg"));
+
+    let xlsx_res = registry.execute_job(
+        &JobRequest {
+            inputs: vec![pdf],
+            target_format: "xlsx".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(xlsx_res.outcomes[0].error.is_none(), "{:?}", xlsx_res.outcomes[0].error);
+    assert!(xlsx_res.outcomes[0].outputs[0].exists());
+}

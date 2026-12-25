@@ -10,8 +10,10 @@ use crate::geo::GeoConverter;
 use crate::image_rs::ImageRsConverter;
 use crate::installer::find_managed_binary;
 use crate::model3d::Model3dConverter;
+use crate::office_ooxml::OfficeOoxmlConverter;
 use crate::palettes::PaletteConverter;
 use crate::pdf_lopdf::{PdfLopdfConverter, merge_pdfs};
+use crate::pdf_tables::PdfTablesConverter;
 use crate::records::RecordsConverter;
 use crate::subtitles::SubtitleConverter;
 use crate::svg::SvgResvgConverter;
@@ -95,7 +97,9 @@ impl EngineRegistry {
             Arc::new(PaletteConverter::new()),
             Arc::new(SubtitleConverter::new()),
             Arc::new(TextConverter::new()),
+            Arc::new(OfficeOoxmlConverter::new()),
             Arc::new(PdfLopdfConverter::new()),
+            Arc::new(PdfTablesConverter::detect()),
             Arc::new(PopplerConverter::detect()),
             Arc::new(MagickConverter::detect()),
             Arc::new(FfmpegConverter::detect()),

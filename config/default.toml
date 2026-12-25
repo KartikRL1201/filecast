@@ -15,7 +15,9 @@ engine_priority = [
     "palettes-rs",
     "subtitles-rs",
     "text-rs",
+    "office-rs",
     "pdf-lopdf",
+    "pdf-tables",
     "poppler",
     "ghostscript",
     "magick",
@@ -234,6 +236,11 @@ label = "ODS"
 target_format = "ods"
 
 [[presets]]
+id = "sheet-tsv"
+label = "TSV"
+target_format = "tsv"
+
+[[presets]]
 id = "slides-pptx"
 label = "PPTX"
 target_format = "pptx"
@@ -361,22 +368,22 @@ back_presets = ["img-avif", "img-bmp", "img-tiff", "img-qoi", "vid-gif", "doc-tx
 id = "presentations"
 name = "Slides"
 categories = ["presentation"]
-front_presets = ["doc-pdf", "img-png", "img-jpg", "slides-odp", "slides-pptx", "arc-zip"]
-back_presets = ["img-webp", "img-tiff"]
+front_presets = ["doc-pdf", "img-png", "img-jpg", "doc-md", "slides-odp", "arc-zip"]
+back_presets = ["doc-txt", "img-webp", "img-tiff"]
 
 [[profiles]]
 id = "documents"
 name = "Docs"
 categories = ["document"]
-front_presets = ["doc-pdf", "doc-docx", "doc-odt", "doc-txt", "text-html", "arc-zip"]
-back_presets = ["doc-rtf", "img-png"]
+front_presets = ["doc-pdf", "doc-docx", "doc-md", "doc-txt", "text-html", "arc-zip"]
+back_presets = ["doc-odt", "doc-rtf", "sheet-xlsx", "img-png"]
 
 [[profiles]]
 id = "spreadsheets"
 name = "Sheets"
 categories = ["spreadsheet"]
-front_presets = ["doc-pdf", "sheet-xlsx", "sheet-ods", "data-csv", "text-html", "arc-zip"]
-back_presets = ["img-png"]
+front_presets = ["doc-pdf", "sheet-xlsx", "data-csv", "sheet-tsv", "data-json", "arc-zip"]
+back_presets = ["sheet-ods", "text-html", "img-png"]
 
 [[profiles]]
 id = "hwp"
@@ -459,8 +466,8 @@ back_presets = []
 id = "pdf"
 name = "PDF"
 extensions = ["pdf"]
-front_presets = ["doc-docx", "doc-txt", "img-png", "img-jpg", "pdf-split", "pdf-merge"]
-back_presets = ["doc-odt", "text-html", "slides-pptx", "img-webp", "img-tiff", "arc-zip"]
+front_presets = ["doc-docx", "doc-txt", "img-png", "sheet-xlsx", "pdf-split", "pdf-merge"]
+back_presets = ["pal-svg", "slides-pptx", "doc-odt", "text-html", "img-jpg", "arc-zip"]
 
 [[profiles]]
 id = "archives"
