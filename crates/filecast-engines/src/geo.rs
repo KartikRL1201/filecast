@@ -4,7 +4,8 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 use serde_json::{Value, json};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 const EDGES: &[ConversionEdge] = &[
     ConversionEdge::new("geojson", "gpx", 10),
@@ -20,6 +21,10 @@ const EDGES: &[ConversionEdge] = &[
     ConversionEdge::new("shp", "gpx", 10),
     ConversionEdge::new("shp", "kml", 10),
     ConversionEdge::new("shp", "csv", 10),
+    ConversionEdge::new("gpkg", "geojson", 10),
+    ConversionEdge::new("gpkg", "gpx", 10),
+    ConversionEdge::new("gpkg", "kml", 10),
+    ConversionEdge::new("gpkg", "csv", 10),
 ];
 
 #[derive(Debug, Clone)]
@@ -404,13 +409,238 @@ fn parse_shp(bytes: &[u8]) -> Result<Vec<GeoPoint>, ConversionError> {
     Ok(pts)
 }
 
+/// Decodes a hex string into raw bytes.
+fn decode_hex(s: &str) -> Option<Vec<u8>> {
+    let clean = s.trim();
+    if clean.is_empty() || !clean.len().is_multiple_of(2) {
+        return None;
+    }
+    let bytes = clean.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    for i in (0..bytes.len()).step_by(2) {
+        let hi = (bytes[i] as char).to_digit(16)?;
+        let lo = (bytes[i + 1] as char).to_digit(16)?;
+        out.push(((hi << 4) | lo) as u8);
+    }
+    Some(out)
+}
+
+fn read_u32_dir(bytes: &[u8], off: usize, le: bool) -> Option<u32> {
+    let s = bytes.get(off..off + 4)?;
+    Some(if le {
+        u32::from_le_bytes([s[0], s[1], s[2], s[3]])
+    } else {
+        u32::from_be_bytes([s[0], s[1], s[2], s[3]])
+    })
+}
+
+fn read_f64_dir(bytes: &[u8], off: usize, le: bool) -> Option<f64> {
+    let s = bytes.get(off..off + 8)?;
+    Some(if le {
+        f64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]])
+    } else {
+        f64::from_be_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]])
+    })
+}
+
+/// Parses an OGC WKB geometry starting at `*pos`, appending extracted coordinates.
+fn parse_wkb_geom(bytes: &[u8], pos: &mut usize, name: &str, out: &mut Vec<GeoPoint>) {
+    let Some(&bo) = bytes.get(*pos) else { return };
+    *pos += 1;
+    let le = bo == 1;
+    let Some(raw_type) = read_u32_dir(bytes, *pos, le) else {
+        return;
+    };
+    *pos += 4;
+
+    // Support both EWKB flag bits and ISO SQL/MM type ranges (1000=Z, 2000=M, 3000=ZM).
+    let ewkb_z = (raw_type & 0x8000_0000) != 0;
+    let ewkb_m = (raw_type & 0x4000_0000) != 0;
+    let has_srid = (raw_type & 0x2000_0000) != 0;
+    let stripped = raw_type & 0x1FFF_FFFF;
+    let iso_group = stripped / 1000;
+    let gtype = stripped % 1000;
+    let has_z = ewkb_z || iso_group == 1 || iso_group == 3;
+    let has_m = ewkb_m || iso_group == 2 || iso_group == 3;
+    if has_srid {
+        *pos = pos.saturating_add(4);
+    }
+
+    let read_coord = |p: &mut usize| -> Option<(f64, f64, Option<f64>)> {
+        let lon = read_f64_dir(bytes, *p, le)?;
+        let lat = read_f64_dir(bytes, *p + 8, le)?;
+        *p += 16;
+        let ele = if has_z {
+            let z = read_f64_dir(bytes, *p, le)?;
+            *p += 8;
+            Some(z)
+        } else {
+            None
+        };
+        if has_m {
+            *p += 8;
+        }
+        Some((lon, lat, ele))
+    };
+
+    match gtype {
+        1 => {
+            if let Some((lon, lat, ele)) = read_coord(pos) {
+                out.push(GeoPoint {
+                    name: name.to_string(),
+                    lat,
+                    lon,
+                    ele,
+                });
+            }
+        }
+        2 => {
+            let Some(n) = read_u32_dir(bytes, *pos, le) else { return };
+            *pos += 4;
+            for _ in 0..n {
+                if let Some((lon, lat, ele)) = read_coord(pos) {
+                    out.push(GeoPoint {
+                        name: name.to_string(),
+                        lat,
+                        lon,
+                        ele,
+                    });
+                } else {
+                    break;
+                }
+            }
+        }
+        3 => {
+            let Some(rings) = read_u32_dir(bytes, *pos, le) else { return };
+            *pos += 4;
+            for _ in 0..rings {
+                let Some(n) = read_u32_dir(bytes, *pos, le) else { return };
+                *pos += 4;
+                for _ in 0..n {
+                    if let Some((lon, lat, ele)) = read_coord(pos) {
+                        out.push(GeoPoint {
+                            name: name.to_string(),
+                            lat,
+                            lon,
+                            ele,
+                        });
+                    } else {
+                        return;
+                    }
+                }
+            }
+        }
+        4..=7 => {
+            let Some(count) = read_u32_dir(bytes, *pos, le) else { return };
+            *pos += 4;
+            for _ in 0..count {
+                parse_wkb_geom(bytes, pos, name, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn quote_sql_ident(s: &str) -> String {
+    format!("\"{}\"", s.replace('"', "\"\""))
+}
+
+/// Parses an OGC GeoPackage (`.gpkg`, SQLite3 database) using system `sqlite3`.
+fn parse_gpkg(path: &Path) -> Result<Vec<GeoPoint>, ConversionError> {
+    let sqlite3 = crate::find_in_path("sqlite3").ok_or_else(|| {
+        ConversionError::EngineUnavailable {
+            engine: "sqlite3".into(),
+        }
+    })?;
+
+    let meta_out = Command::new(&sqlite3)
+        .arg("-readonly")
+        .arg("-separator")
+        .arg("\x1f")
+        .arg(path)
+        .arg("SELECT table_name, column_name FROM gpkg_geometry_columns;")
+        .output()
+        .map_err(|e| ConversionError::Failed(format!("failed to invoke sqlite3: {e}")))?;
+
+    if !meta_out.status.success() {
+        let stderr = String::from_utf8_lossy(&meta_out.stderr);
+        return Err(ConversionError::Failed(format!(
+            "sqlite3 failed reading gpkg_geometry_columns: {}",
+            stderr.trim()
+        )));
+    }
+
+    let meta = String::from_utf8_lossy(&meta_out.stdout);
+    let mut pts = Vec::new();
+    for line in meta.lines() {
+        let Some((table, col)) = line.split_once('\x1f') else {
+            continue;
+        };
+        let table = table.trim();
+        let col = col.trim();
+        if table.is_empty() || col.is_empty() {
+            continue;
+        }
+        let sql = format!(
+            "SELECT hex({}) FROM {} WHERE {} IS NOT NULL;",
+            quote_sql_ident(col),
+            quote_sql_ident(table),
+            quote_sql_ident(col)
+        );
+        let rows_out = Command::new(&sqlite3)
+            .arg("-readonly")
+            .arg(path)
+            .arg(&sql)
+            .output()
+            .map_err(|e| ConversionError::Failed(format!("failed to query gpkg table: {e}")))?;
+        if !rows_out.status.success() {
+            continue;
+        }
+        let rows_str = String::from_utf8_lossy(&rows_out.stdout);
+        for (idx, hex_row) in rows_str.lines().enumerate() {
+            let Some(blob) = decode_hex(hex_row) else {
+                continue;
+            };
+            // GeoPackage binary header: magic "GP", version (1B), flags (1B), srs_id (4B), envelope.
+            if blob.len() < 8 || &blob[0..2] != b"GP" {
+                continue;
+            }
+            let flags = blob[3];
+            if (flags & 0x10) != 0 {
+                // empty geometry
+                continue;
+            }
+            let env_len = match (flags >> 1) & 0x07 {
+                0 => 0usize,
+                1 => 32,
+                2 | 3 => 48,
+                4 => 64,
+                _ => continue,
+            };
+            let mut pos = 8 + env_len;
+            if pos >= blob.len() {
+                continue;
+            }
+            let label = format!("{table} {}", idx + 1);
+            parse_wkb_geom(&blob, &mut pos, &label, &mut pts);
+        }
+    }
+
+    if pts.is_empty() {
+        return Err(ConversionError::Failed(
+            "no geometry features found in GeoPackage".into(),
+        ));
+    }
+    Ok(pts)
+}
+
 impl Converter for GeoConverter {
     fn id(&self) -> &'static str {
         "geo-rs"
     }
 
     fn description(&self) -> &'static str {
-        "Built-in pure-Rust geospatial converter (GeoJSON, GPX, KML, SHP, CSV)"
+        "Built-in geospatial converter (GeoJSON, GPX, KML, SHP, GPKG*, CSV)"
     }
 
     fn is_available(&self) -> bool {
@@ -427,6 +657,7 @@ impl Converter for GeoConverter {
             "gpx" => parse_gpx(&fs::read_to_string(ctx.input)?)?,
             "kml" => parse_kml(&fs::read_to_string(ctx.input)?)?,
             "shp" => parse_shp(&fs::read(ctx.input)?)?,
+            "gpkg" => parse_gpkg(ctx.input)?,
             _ => {
                 return Err(ConversionError::Unsupported(format!(
                     "geo-rs cannot read '{}'",

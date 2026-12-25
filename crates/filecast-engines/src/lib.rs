@@ -11,6 +11,7 @@ pub mod installer;
 pub mod midi;
 pub mod model3d;
 pub mod office_ooxml;
+pub mod outlook;
 pub mod palettes;
 pub mod pdf_lopdf;
 pub mod pdf_tables;

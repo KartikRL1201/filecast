@@ -20,6 +20,10 @@ const EDGES: &[ConversionEdge] = &[
     ConversionEdge::new("gltf", "obj", 10),
     ConversionEdge::new("gltf", "stl", 10),
     ConversionEdge::new("gltf", "ply", 10),
+    ConversionEdge::new("fbx", "obj", 12),
+    ConversionEdge::new("fbx", "stl", 12),
+    ConversionEdge::new("fbx", "ply", 12),
+    ConversionEdge::new("fbx", "glb", 12),
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -464,13 +468,96 @@ fn write_glb(tris: &[Triangle]) -> Vec<u8> {
     out
 }
 
+/// Parses ASCII FBX 7.x `Vertices:` and `PolygonVertexIndex:` blocks into triangles.
+fn parse_fbx_ascii(raw: &str) -> Result<Vec<Triangle>, ConversionError> {
+    if raw.starts_with("Kaydara FBX Binary") {
+        return Err(ConversionError::Failed(
+            "binary FBX is not yet supported; export as ASCII FBX or convert to GLB/OBJ".into(),
+        ));
+    }
+
+    let collect_nums = |start_key: &str| -> Vec<String> {
+        let mut out = Vec::new();
+        let mut in_block = false;
+        let mut collecting = false;
+        for line in raw.lines() {
+            let t = line.trim();
+            if t.starts_with(start_key) {
+                in_block = true;
+                if t.contains("a:") {
+                    collecting = true;
+                    if let Some(after) = t.split_once("a:").map(|x| x.1) {
+                        out.push(after.to_string());
+                    }
+                }
+                continue;
+            }
+            if in_block {
+                if t.contains('}') {
+                    break;
+                }
+                if let Some(after) = t.strip_prefix("a:") {
+                    collecting = true;
+                    out.push(after.to_string());
+                } else if collecting {
+                    out.push(t.to_string());
+                }
+            }
+        }
+        out
+    };
+
+    let vert_nums: Vec<f32> = collect_nums("Vertices:")
+        .join(",")
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| s.parse::<f32>().ok())
+        .collect();
+    let verts: Vec<Vec3> = vert_nums
+        .chunks_exact(3)
+        .map(|c| Vec3(c[0], c[1], c[2]))
+        .collect();
+
+    let idx_nums: Vec<i64> = collect_nums("PolygonVertexIndex:")
+        .join(",")
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| s.parse::<i64>().ok())
+        .collect();
+
+    let mut tris = Vec::new();
+    let mut poly: Vec<usize> = Vec::new();
+    for raw_i in idx_nums {
+        // FBX terminates every polygon with a bitwise-inverted (negative) index: `-(i + 1)`.
+        let (idx, end_poly) = if raw_i < 0 {
+            ((-raw_i - 1) as usize, true)
+        } else {
+            (raw_i as usize, false)
+        };
+        poly.push(idx);
+        if end_poly {
+            if poly.len() >= 3 {
+                for i in 1..poly.len() - 1 {
+                    if let (Some(&a), Some(&b), Some(&c)) =
+                        (verts.get(poly[0]), verts.get(poly[i]), verts.get(poly[i + 1]))
+                    {
+                        tris.push(Triangle { v: [a, b, c] });
+                    }
+                }
+            }
+            poly.clear();
+        }
+    }
+    Ok(tris)
+}
+
 impl Converter for Model3dConverter {
     fn id(&self) -> &'static str {
         "model3d-rs"
     }
 
     fn description(&self) -> &'static str {
-        "Built-in pure-Rust 3D mesh converter (OBJ, STL, PLY, GLB, glTF)"
+        "Built-in pure-Rust 3D mesh converter (OBJ, STL, PLY, GLB, glTF, ASCII FBX)"
     }
 
     fn is_available(&self) -> bool {
@@ -489,6 +576,7 @@ impl Converter for Model3dConverter {
             "ply" => parse_ply(&String::from_utf8_lossy(&bytes))?,
             "glb" => parse_glb(&bytes)?,
             "gltf" => parse_gltf(&bytes, ctx.input)?,
+            "fbx" => parse_fbx_ascii(&String::from_utf8_lossy(&bytes))?,
             _ => {
                 return Err(ConversionError::Unsupported(format!(
                     "model3d-rs cannot read '{}'",

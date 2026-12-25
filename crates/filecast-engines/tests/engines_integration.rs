@@ -995,3 +995,269 @@ fn midi_to_musicxml_and_font_ttf_woff_round_trip() {
         assert!(fs::read(&back_ttf.outcomes[0].outputs[0]).unwrap().len() > 1000);
     }
 }
+
+#[test]
+fn font_woff2_round_trip_and_fbx_ascii_convert() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = EngineRegistry::with_defaults();
+
+    // WOFF2 round-trip using a real system TTF if present.
+    let sys_ttf = std::path::Path::new("/usr/share/fonts/liberation/LiberationSans-Bold.ttf");
+    if sys_ttf.exists() {
+        let woff2_res = registry.execute_job(
+            &JobRequest {
+                inputs: vec![sys_ttf.to_path_buf()],
+                target_format: "woff2".into(),
+                options: ConversionOptions::default(),
+                output: OutputRule {
+                    folder_mode: FolderMode::Fixed,
+                    fixed_dir: Some(dir.path().to_path_buf()),
+                    ..Default::default()
+                },
+            },
+            &[],
+        );
+        assert!(
+            woff2_res.outcomes[0].error.is_none(),
+            "{:?}",
+            woff2_res.outcomes[0].error
+        );
+        let woff2_path = woff2_res.outcomes[0].outputs[0].clone();
+        let woff2_bytes = fs::read(&woff2_path).unwrap();
+        assert_eq!(&woff2_bytes[0..4], b"wOF2");
+        assert!(woff2_bytes.len() < fs::read(sys_ttf).unwrap().len());
+
+        let back_ttf = registry.execute_job(
+            &JobRequest {
+                inputs: vec![woff2_path],
+                target_format: "ttf".into(),
+                options: ConversionOptions::default(),
+                output: OutputRule {
+                    folder_mode: FolderMode::Subfolder,
+                    subfolder_name: "woff2back".into(),
+                    ..Default::default()
+                },
+            },
+            &[],
+        );
+        assert!(
+            back_ttf.outcomes[0].error.is_none(),
+            "{:?}",
+            back_ttf.outcomes[0].error
+        );
+        let restored = fs::read(&back_ttf.outcomes[0].outputs[0]).unwrap();
+        assert_eq!(&restored[0..4], &[0x00, 0x01, 0x00, 0x00]);
+    }
+
+    // ASCII FBX 7.x triangle -> GLB and OBJ
+    let fbx = dir.path().join("tri.fbx");
+    fs::write(
+        &fbx,
+        r#"; FBX 7.4.0 project file
+Objects:  {
+    Geometry: 1001, "Geometry::Tri", "Mesh" {
+        Vertices: *9 {
+            a: 0,0,0,1,0,0,0,1,0
+        }
+        PolygonVertexIndex: *3 {
+            a: 0,1,-3
+        }
+    }
+}
+"#,
+    )
+    .unwrap();
+
+    let glb_res = registry.execute_job(
+        &JobRequest {
+            inputs: vec![fbx.clone()],
+            target_format: "glb".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(glb_res.outcomes[0].error.is_none(), "{:?}", glb_res.outcomes[0].error);
+    let glb_bytes = fs::read(&glb_res.outcomes[0].outputs[0]).unwrap();
+    assert_eq!(&glb_bytes[0..4], b"glTF");
+
+    let obj_res = registry.execute_job(
+        &JobRequest {
+            inputs: vec![fbx],
+            target_format: "obj".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(obj_res.outcomes[0].error.is_none(), "{:?}", obj_res.outcomes[0].error);
+    let obj_text = fs::read_to_string(&obj_res.outcomes[0].outputs[0]).unwrap();
+    assert!(obj_text.contains("f 1 2 3"));
+}
+
+#[test]
+fn gpkg_to_geojson_via_sqlite3() {
+    let Some(sqlite3) = filecast_engines::find_in_path("sqlite3") else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let gpkg = dir.path().join("places.gpkg");
+
+    // GeoPackage Binary Point(77.59, 12.97): "GP", ver=0, flags=0x01 (LE, no env), srs_id=4326,
+    // followed by WKB Point LE (1, type=1, x=77.59, y=12.97).
+    let mut gp = Vec::new();
+    gp.extend_from_slice(b"GP");
+    gp.push(0u8);
+    gp.push(1u8);
+    gp.extend_from_slice(&4326u32.to_le_bytes());
+    gp.push(1u8);
+    gp.extend_from_slice(&1u32.to_le_bytes());
+    gp.extend_from_slice(&77.59f64.to_le_bytes());
+    gp.extend_from_slice(&12.97f64.to_le_bytes());
+    let hex: String = gp.iter().map(|b| format!("{b:02X}")).collect();
+
+    let sql = format!(
+        "CREATE TABLE gpkg_geometry_columns (table_name TEXT, column_name TEXT, geometry_type_name TEXT, srs_id INTEGER, z INTEGER, m INTEGER); \
+         INSERT INTO gpkg_geometry_columns VALUES ('places', 'geom', 'POINT', 4326, 0, 0); \
+         CREATE TABLE places (fid INTEGER PRIMARY KEY, geom BLOB); \
+         INSERT INTO places VALUES (1, X'{hex}');"
+    );
+    let status = std::process::Command::new(sqlite3)
+        .arg(&gpkg)
+        .arg(&sql)
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let registry = EngineRegistry::with_defaults();
+    let res = registry.execute_job(
+        &JobRequest {
+            inputs: vec![gpkg],
+            target_format: "geojson".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(res.outcomes[0].error.is_none(), "{:?}", res.outcomes[0].error);
+    let json = fs::read_to_string(&res.outcomes[0].outputs[0]).unwrap();
+    assert!(json.contains("77.59"));
+    assert!(json.contains("12.97"));
+}
+
+#[test]
+fn outlook_msg_to_eml_and_chained_txt() {
+    let dir = tempfile::tempdir().unwrap();
+    let msg = dir.path().join("hello.msg");
+
+    // Build a minimal valid CFBF v3 file (512-byte sectors) using mini-FAT for Subject + Body.
+    let utf16_bytes = |s: &str| -> Vec<u8> {
+        s.encode_utf16()
+            .chain(std::iter::once(0))
+            .flat_map(|u| u.to_le_bytes())
+            .collect()
+    };
+    let subject = utf16_bytes("Test Subject");
+    let body = utf16_bytes("Hello from FileCast MSG parser!");
+
+    // Helper to build a 128-byte CFBF directory entry.
+    let make_dir = |name: &str, obj_type: u8, start: u32, size: u32| -> [u8; 128] {
+        let mut e = [0u8; 128];
+        if !name.is_empty() {
+            let nb = utf16_bytes(name);
+            let len = nb.len().min(64);
+            e[..len].copy_from_slice(&nb[..len]);
+            e[0x40..0x42].copy_from_slice(&(len as u16).to_le_bytes());
+        }
+        e[0x42] = obj_type;
+        e[0x74..0x78].copy_from_slice(&start.to_le_bytes());
+        e[0x78..0x7C].copy_from_slice(&size.to_le_bytes());
+        e
+    };
+
+    // Mini-stream layout (64-byte mini-sectors):
+    //   mini-sector 0: subject (<= 64 bytes)
+    //   mini-sector 1: body (<= 64 bytes)
+    //   Wait: "Hello from FileCast MSG parser!\0" is 32 UTF-16 units = 64 bytes.
+    let mut mini_stream = [0u8; 512];
+    mini_stream[..subject.len()].copy_from_slice(&subject);
+    mini_stream[64..64 + body.len()].copy_from_slice(&body);
+
+    // Header (512 bytes)
+    let mut hdr = [0xFFu8; 512];
+    hdr[..8].copy_from_slice(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]);
+    hdr[0x08..0x18].fill(0); // CLSID
+    hdr[0x18..0x1A].copy_from_slice(&0x003Eu16.to_le_bytes()); // minor ver
+    hdr[0x1A..0x1C].copy_from_slice(&3u16.to_le_bytes()); // major ver 3
+    hdr[0x1C..0x1E].copy_from_slice(&0xFFFEu16.to_le_bytes()); // byte order
+    hdr[0x1E..0x20].copy_from_slice(&9u16.to_le_bytes()); // sector shift (512)
+    hdr[0x20..0x22].copy_from_slice(&6u16.to_le_bytes()); // mini shift (64)
+    hdr[0x22..0x2C].fill(0); // reserved + num dir sectors (0 for v3)
+    hdr[0x2C..0x30].copy_from_slice(&1u32.to_le_bytes()); // num FAT sectors
+    hdr[0x30..0x34].copy_from_slice(&1u32.to_le_bytes()); // first dir sector = 1
+    hdr[0x34..0x38].fill(0); // tx sig
+    hdr[0x38..0x3C].copy_from_slice(&4096u32.to_le_bytes()); // mini cutoff
+    hdr[0x3C..0x40].copy_from_slice(&3u32.to_le_bytes()); // first mini-FAT sector = 3
+    hdr[0x40..0x44].copy_from_slice(&1u32.to_le_bytes()); // num mini-FAT sectors = 1
+    hdr[0x44..0x48].copy_from_slice(&0xFFFFFFFEu32.to_le_bytes()); // first DIFAT = ENDOFCHAIN
+    hdr[0x48..0x4C].copy_from_slice(&0u32.to_le_bytes()); // num DIFAT sectors = 0
+    hdr[0x4C..0x50].copy_from_slice(&0u32.to_le_bytes()); // DIFAT[0] = sector 0 (FAT)
+
+    // Sector 0: FAT
+    let mut fat = [0xFFu8; 512];
+    let set_u32 = |buf: &mut [u8], idx: usize, val: u32| {
+        buf[idx * 4..idx * 4 + 4].copy_from_slice(&val.to_le_bytes());
+    };
+    set_u32(&mut fat, 0, 0xFFFFFFFD); // FAT sector
+    set_u32(&mut fat, 1, 0xFFFFFFFE); // Dir sector
+    set_u32(&mut fat, 2, 0xFFFFFFFE); // Mini-stream sector
+    set_u32(&mut fat, 3, 0xFFFFFFFE); // Mini-FAT sector
+
+    // Sector 1: Directory (4 x 128 bytes)
+    let mut dir_sec = [0u8; 512];
+    dir_sec[0..128].copy_from_slice(&make_dir("Root Entry", 5, 2, 128));
+    dir_sec[128..256].copy_from_slice(&make_dir("__substg1.0_0037001F", 2, 0, subject.len() as u32));
+    dir_sec[256..384].copy_from_slice(&make_dir("__substg1.0_1000001F", 2, 1, body.len() as u32));
+    dir_sec[384..512].copy_from_slice(&make_dir("", 0, 0xFFFFFFFF, 0));
+
+    // Sector 3: Mini-FAT
+    let mut mini_fat = [0xFFu8; 512];
+    set_u32(&mut mini_fat, 0, 0xFFFFFFFE); // subject ends in 1 mini-sector
+    set_u32(&mut mini_fat, 1, 0xFFFFFFFE); // body ends in 1 mini-sector
+
+    let mut file_bytes = Vec::with_capacity(512 * 5);
+    file_bytes.extend_from_slice(&hdr);
+    file_bytes.extend_from_slice(&fat);
+    file_bytes.extend_from_slice(&dir_sec);
+    file_bytes.extend_from_slice(&mini_stream);
+    file_bytes.extend_from_slice(&mini_fat);
+    fs::write(&msg, file_bytes).unwrap();
+
+    let registry = EngineRegistry::with_defaults();
+    let eml_res = registry.execute_job(
+        &JobRequest {
+            inputs: vec![msg.clone()],
+            target_format: "eml".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(eml_res.outcomes[0].error.is_none(), "{:?}", eml_res.outcomes[0].error);
+    let eml = fs::read_to_string(&eml_res.outcomes[0].outputs[0]).unwrap();
+    assert!(eml.contains("Subject: Test Subject"));
+    assert!(eml.contains("Hello from FileCast MSG parser!"));
+
+    // Verify auto-chaining MSG -> EML -> TXT via records-rs!
+    let txt_res = registry.execute_job(
+        &JobRequest {
+            inputs: vec![msg],
+            target_format: "txt".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(txt_res.outcomes[0].error.is_none(), "{:?}", txt_res.outcomes[0].error);
+    assert_eq!(txt_res.outcomes[0].route.len(), 2);
+}

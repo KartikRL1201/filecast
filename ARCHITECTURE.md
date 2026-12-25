@@ -3,11 +3,11 @@
 FileCast is a Linux-first, offline, drag-to-donut file converter written in Rust. Its primary engineering constraint is **< 10 MB idle RSS** while delivering instant radial menu latency and scaling toward full parity with [Filee](https://github.com/KnifeLemon/Filee)'s 343 format IDs.
 
 **Current measured state (x86_64 Linux, KDE Plasma 6 Wayland):**
-- `filecastd` idle RSS: **`3.82 MB`** (`3820 kB`, 2 threads)
+- `filecastd` idle RSS: **`3.82 MB`** (`3824 kB`, 2 threads)
 - `filecast-donut` live Wayland RSS: **`7.10 MB`** (`7104 kB`, 1 thread, **0 MB** when closed)
 - Cold donut render latency: **`6.98 ms`** (360×360 ARGB frame)
-- Format coverage: **`280 / 343`** Filee IDs (**81.6%**), **`23` engines** (**17 ready** on target machine), **`3,876` declared edges**
-- Test suite: **`38 / 38` passing**, zero warnings
+- Format coverage: **`272 / 343`** exact Filee IDs (**79.3%**, plus 5 extra IDs), **`33` engines** (**24 ready** on target machine), **`3,852` declared edges**
+- Test suite: **`47 / 47` passing**, zero warnings
 
 ---
 
@@ -33,7 +33,7 @@ flowchart LR
 
     subgraph OnDemand["On-Demand (0 MB When Closed)"]
         Donut["filecast-donut (2.2 MB)\ntiny-skia + ab_glyph + xkbcommon\nwl_shm / x11rb (~7.1 MB peak)"]
-        Worker["filecast worker (8.1 MB)\nshort-lived conversion process"]
+        Worker["filecast worker (9.7 MB)\nshort-lived conversion process"]
     end
 
     Ext["Optional external engines\nffmpeg, magick, libreoffice, gs,\ntesseract, pandoc, calibre, rhwp,\nweasyprint, exiftool, 7z"]
@@ -53,7 +53,7 @@ flowchart LR
 |---|---|---|---|---|
 | `filecastd` | Always-on daemon | **1.4 MB** | `libc`, `libgcc_s` | **3.82 MB** idle |
 | `filecast-donut` | On-demand radial overlay | **2.2 MB** | `libc`, `libm`, `libgcc_s`, `libxkbcommon` | **7.10 MB** open / **0 MB** closed |
-| `filecast` | CLI & short-lived worker | **8.1 MB** | `libc`, `libm`, `libgcc_s` | Exits immediately after job |
+| `filecast` | CLI & short-lived worker | **9.7 MB** | `libc`, `libm`, `libgcc_s` | Exits immediately after job |
 | External engines | Optional heavy tools | — | System / `~/.local/share/filecast/engines/` | **0 MB** when idle |
 
 > **Why `ab_glyph` instead of `fontdue`:** During benchmarking, `fontdue` eagerly compiled all ~6,000 glyph outlines of `DejaVuSans-Bold.ttf`, pushing `filecast-donut` to **24.3 MB RSS**. Switching to lazy `ab_glyph` cut live Wayland RSS nearly **4×** down to **6.06 MB** (and **7.10 MB** after adding `xkbcommon`).
@@ -82,14 +82,20 @@ filecast/
 │   │   ├── containers.rs              # KRA, KMZ, LIVP, ZIP/TAR-backed packages
 │   │   ├── data.rs                    # JSON, JSONL, YAML, TOML, CSV, XML
 │   │   ├── records.rs                 # VCF, ICS, EML, HAR, FASTA/NEXUS/PHYLIP, Obsidian Canvas
-│   │   ├── geo.rs                     # GeoJSON, GPX, KML, CSV
-│   │   ├── model3d.rs                 # OBJ, STL (ASCII & binary), PLY
+│   │   ├── outlook.rs                 # OLE2/CFBF MSG -> EML + optional readpst PST -> ZIP
+│   │   ├── geo.rs                     # GeoJSON, GPX, KML, SHP, GPKG (sqlite3), CSV
+│   │   ├── model3d.rs                 # OBJ, STL (ASCII & binary), PLY, GLB, glTF, ASCII FBX
+│   │   ├── cad_vector.rs              # SVG <-> DXF + optional dwg2dxf DWG -> DXF
+│   │   ├── fonts.rs                   # TTF/OTF <-> WOFF/WOFF2 (pure-Rust Brotli)
+│   │   ├── midi.rs                    # Standard MIDI -> MusicXML
 │   │   ├── palettes.rs                # GPL, ACT, PAL -> JSON/TXT/SVG
 │   │   ├── subtitles.rs               # SRT, VTT, ASS, SSA, LRC, TXT (BOM-safe)
 │   │   ├── text.rs                    # Markdown / TXT -> HTML (pulldown-cmark)
+│   │   ├── office_ooxml.rs            # OOXML XLSX/DOCX/PPTX & HTML tables
 │   │   ├── pdf_lopdf.rs               # PDF merge & split (lopdf)
+│   │   ├── pdf_tables.rs              # PDF -> XLSX/CSV (via poppler pdftotext -layout)
 │   │   ├── external.rs                # ffmpeg, magick, 7z
-│   │   ├── external_extra.rs          # libreoffice, ghostscript, tesseract, pandoc, calibre, rhwp, weasyprint, exiftool
+│   │   ├── external_extra.rs          # libreoffice, poppler, ghostscript, tesseract, whisper, pandoc, calibre, rhwp, weasyprint, exiftool
 │   │   ├── installer.rs               # pinned SHA-256 Linux x64 downloader (curl + sha256sum + tar)
 │   │   └── runner.rs                  # EngineRegistry, managed-bin lookup, work dir (0700), executor
 │   ├── filecast-platform/             # Linux OS layer
@@ -174,8 +180,8 @@ Two-stage detection in `formats.rs`:
 
 ## 6. Remaining Roadmap
 
-1. **Final ~18% niche formats:** fonts (`ttf`/`otf`/`woff`/`woff2`), CAD (`dxf`/`gerber`/`gcode`), proprietary/game 3D (`fbx`/`3ds`/`mdl`), game/astronomy textures (`vtf`/`blp`/`fits`/`hgt`/`cals`/`ilbm`/`pdn`), embroidery (`dst`/`jef`/`pes`), diagram readers (`drawio`/`xmind`), MIDI → MusicXML, AI upscale (`upscayl-bin`), Whisper captions (`whisper.cpp`).
-2. **Additional Linux desktop integrations:** GNOME Shell pointer extension (no `input` group), Hyprland window rules, Yazi plugin, Nautilus/Thunar actions, X11 XInput2 global trigger.
+1. **Remaining niche formats:** CAD Gerber/G-code, binary FBX/`3ds`/`mdl`, game/astronomy textures (`vtf`/`blp`/`fits`/`hgt`/`cals`/`ilbm`/`pdn`), embroidery (`dst`/`jef`/`pes`), diagram readers (`drawio`/`xmind`), AI upscale (`upscayl-bin`).
+2. **Additional Linux desktop integrations:** GNOME Shell pointer extension (no `input` group), Hyprland window rules, X11 XInput2 global trigger.
 3. **Pure D-Bus tray icon** (benchmarked to keep `filecastd` strictly < 10 MB RSS).
 4. **Distribution packaging:** `.deb`, Arch `PKGBUILD`, release tarballs.
 5. **Optional on-demand GUI settings app** editing the same `~/.config/filecast/config.toml` (**0 MB** when closed).

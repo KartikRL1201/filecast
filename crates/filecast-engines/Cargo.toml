@@ -18,6 +18,7 @@ tiny-skia.workspace = true
 zip.workspace = true
 tar.workspace = true
 flate2.workspace = true
+brotli.workspace = true
 zstd.workspace = true
 csv.workspace = true
 quick-xml.workspace = true

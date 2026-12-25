@@ -180,6 +180,7 @@ impl FormatRegistry {
         FileFormat::new("pages", "Apple Pages", FormatCategory::Document, &["pages"], false),
         FileFormat::new("eml", "Email (EML)", FormatCategory::Document, &["eml"], true),
         FileFormat::new("msg", "Outlook MSG", FormatCategory::Document, &["msg"], false),
+        FileFormat::new("pst", "Outlook PST", FormatCategory::Document, &["pst"], false),
         // Spreadsheets
         FileFormat::new("xlsx", "Excel (XLSX)", FormatCategory::Spreadsheet, &["xlsx"], true),
         FileFormat::new("xlsm", "Excel (XLSM)", FormatCategory::Spreadsheet, &["xlsm"], false),
@@ -419,11 +420,13 @@ impl FormatRegistry {
         FileFormat::new("stl", "STL", FormatCategory::Model3d, &["stl"], true),
         FileFormat::new("obj", "OBJ", FormatCategory::Model3d, &["obj"], true),
         FileFormat::new("ply", "PLY", FormatCategory::Model3d, &["ply"], true),
+        FileFormat::new("fbx", "FBX", FormatCategory::Model3d, &["fbx"], false),
         // Geo
         FileFormat::new("geojson", "GeoJSON", FormatCategory::Geo, &["geojson"], true),
         FileFormat::new("kml", "KML", FormatCategory::Geo, &["kml"], true),
         FileFormat::new("kmz", "KMZ", FormatCategory::Geo, &["kmz"], false),
         FileFormat::new("shp", "Shapefile (SHP)", FormatCategory::Geo, &["shp"], false),
+        FileFormat::new("gpkg", "GeoPackage (GPKG)", FormatCategory::Geo, &["gpkg"], false),
         FileFormat::new("gpx", "GPX", FormatCategory::Geo, &["gpx"], true),
     ];
 

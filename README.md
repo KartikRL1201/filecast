@@ -4,7 +4,7 @@
 
 FileCast is a fast, offline, Linux-first Rust file converter inspired by [Filee](https://github.com/KnifeLemon/Filee), featuring a radial **donut menu** that opens right at your cursor.
 
-> **Status:** Working on Linux (tested live on **KDE Plasma 6 Wayland**). Currently covers **280 / 343** Filee format IDs (**81.6%**), **23 engines** (**17 ready** out of the box), and **3,876 declared conversion paths** while using **3.82 MB** of idle RAM.
+> **Status:** Working on Linux (tested live on **KDE Plasma 6 Wayland**). Currently covers **272 / 343** Filee format IDs (**79.3%**, plus 5 extra IDs), **33 engines** (**24 ready** out of the box on this machine), and **3,852 declared conversion edges** while using **3.82 MB** of idle RAM.
 
 ---
 
@@ -15,8 +15,8 @@ FileCast is a fast, offline, Linux-first Rust file converter inspired by [Filee]
 | `filecastd` idle RAM | **3.82 MB RSS** | ~80× lighter than Filee's >300 MB idle; 2 threads |
 | `filecast-donut` RAM (open on Wayland) | **7.10 MB RSS** | CPU-rendered via `tiny-skia` + `ab_glyph` (**0 MB** when closed) |
 | Cold donut render latency | **6.98 ms** | 360×360 anti-aliased ARGB frame |
-| Binary sizes (`--release`, stripped) | **1.4 MB** (`filecastd`) · **2.2 MB** (`filecast-donut`) · **8.1 MB** (`filecast`) | Zero GTK/Qt/EGL/Vulkan/Mesa links in daemon |
-| Automated tests | **38 / 38 passing** | Zero warnings across all 6 workspace crates |
+| Binary sizes (`--release`, stripped) | **1.4 MB** (`filecastd`) · **2.2 MB** (`filecast-donut`) · **9.7 MB** (`filecast`) | Zero GTK/Qt/EGL/Vulkan/Mesa links in daemon |
+| Automated tests | **47 / 47 passing** | Zero warnings across all 6 workspace crates |
 
 ---
 
@@ -85,7 +85,7 @@ filecast install-engine 7z
 
 ---
 
-## Format Coverage (280 / 343 vs Filee)
+## Format Coverage (272 / 343 vs Filee)
 
 | Engine | Type | Highlights |
 |---|---|---|
@@ -95,17 +95,27 @@ filecast install-engine 7z
 | `containers-rs` | Built-in Rust | Krita `.kra`, Google Earth `.kmz`, Live Photo `.livp`, `.zxp`, `.aab`, `.msix`, Minecraft packs, `.cbt`, `.tgz`/`.tbz2`/`.txz`/`.tzst` |
 | `data-rs` | Built-in Rust | JSON, JSONL, YAML, TOML, CSV, XML |
 | `records-rs` | Built-in Rust | vCard (`.vcf`), iCalendar (`.ics`), Email (`.eml`), `.har`, FASTA/NEXUS/PHYLIP, Obsidian `.canvas` (→ MD/SVG/PNG) |
-| `geo-rs` | Built-in Rust | GeoJSON, GPX, KML, CSV |
-| `model3d-rs` | Built-in Rust | OBJ, STL (ASCII & binary), PLY |
+| `outlook-msg` | Built-in Rust | Outlook `.msg` OLE2/CFBF parser (MSG → EML; auto-chains to TXT/HTML/JSON) |
+| `geo-rs` | Built-in Rust | GeoJSON, GPX, KML, ESRI `.shp`, GeoPackage `.gpkg` (via `sqlite3`), CSV |
+| `model3d-rs` | Built-in Rust | OBJ, STL (ASCII & binary), PLY, GLB, glTF, ASCII FBX 7.x |
+| `cad-rs` | Built-in Rust | SVG ↔ DXF (auto-chains DXF → SVG → PNG/JPG/PDF) |
+| `font-rs` | Built-in Rust | TTF / OTF ↔ WOFF / WOFF2 (pure-Rust Brotli) |
+| `midi-rs` | Built-in Rust | Standard MIDI (`.mid`) → MusicXML sheet music |
 | `palettes-rs` | Built-in Rust | GIMP `.gpl`, Adobe `.act`, JASC `.pal` → JSON/TXT/SVG/PNG |
 | `subtitles-rs` | Built-in Rust | SRT, WebVTT, ASS, SSA, LRC, TXT |
 | `text-rs` | Built-in Rust | Markdown / TXT → HTML |
+| `office-rs` | Built-in Rust | OOXML: XLSX↔CSV↔TSV↔JSON, DOCX→MD/TXT/HTML/tables, HTML tables, PPTX→MD/TXT |
 | `pdf-lopdf` | Built-in Rust | PDF merge & split |
+| `pdf-tables` | External (`poppler`) | PDF table extraction → XLSX / CSV |
+| `poppler` | External | Multi-page PDF → TXT / HTML / SVG |
 | `ffmpeg` | External | 28 video & 35 audio formats, GIF, audio extraction |
 | `magick` | External | HEIC, AVIF, JXL, JP2, PSD/PSB, XCF, RAW, EXR, DICOM, PCX, XPM, XBM, etc. |
-| `libreoffice` | External | DOCX/DOC/ODT/RTF/WPS/WPD/Pages, XLSX/XLS/ODS/Numbers, PPTX/PPT/ODP/Keynote, CDR/VSD/CGM/EMF/WMF |
+| `libreoffice` | External | Direct `pdf → docx/odt/rtf/html/pptx/odp`, Office/ODF/Pages/Numbers/Keynote, CDR/VSD/CGM/EMF/WMF |
 | `ghostscript` | External | PDF optimize/compress, PDF ↔ EPS/PS, PDF → PNG/JPG/TIFF |
 | `tesseract` | External | OCR images → TXT / searchable PDF |
+| `dwg2dxf` | External (optional) | LibreDWG DWG → DXF (auto-chains to SVG/PNG/PDF) |
+| `readpst` | External (optional) | libpst PST → ZIP of EML messages |
+| `whisper` | External (optional) | `whisper.cpp` speech-to-subtitle transcription |
 | `pandoc` | External (installable) | RST, LaTeX, Org, AsciiDoc, Typst, MediaWiki, DocBook, Jupyter, Textile, man, OPML |
 | `calibre` | External (installable) | EPUB, MOBI, AZW3/AZW/AZW4, FB2, LIT, LRF, CHM, PDB, PML, RB, SNB, TCR, HTMLZ, TXTZ |
 | `rhwp` | External (installable) | HWP ↔ HWPX, PDF, MD, HTML, TXT |
@@ -137,7 +147,7 @@ filecast status
 ## Documentation & Roadmap
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — system design, memory budget, multi-process layout, routing engine, Wayland/X11/XKB architecture, and remaining roadmap.
-- **Next milestones:** remaining niche formats (fonts, CAD Gerber/G-code, `fbx`/`3ds`/`mdl`, `vtf`/`blp`, `fits`, `drawio`/`xmind`), GNOME Shell extension & Hyprland/Yazi integrations, distro packaging (`.deb` / Arch `PKGBUILD`), and an optional on-demand GUI settings window (`0 MB` idle).
+- **Next milestones:** native desktop settings app (`0 MB` idle when closed), remaining niche formats (Gerber/G-code, binary FBX/`3ds`/`mdl`, `vtf`/`blp`, `fits`, `drawio`/`xmind`), GNOME Shell extension & Hyprland window rules, and distro packaging (`.deb` / Arch `PKGBUILD`).
 
 ---
 

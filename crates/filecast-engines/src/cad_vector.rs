@@ -389,3 +389,65 @@ impl Converter for CadVectorConverter {
         Ok(vec![ctx.output.clone()])
     }
 }
+
+const DWG_EDGES: &[ConversionEdge] = &[ConversionEdge::new("dwg", "dxf", 15)];
+
+/// Optional LibreDWG `dwg2dxf` adapter (auto-chains `dwg -> dxf -> svg -> png/pdf`).
+pub struct DwgConverter {
+    bin: Option<PathBuf>,
+}
+
+impl DwgConverter {
+    pub fn detect() -> Self {
+        Self {
+            bin: crate::find_in_path("dwg2dxf"),
+        }
+    }
+}
+
+impl Converter for DwgConverter {
+    fn id(&self) -> &'static str {
+        "dwg2dxf"
+    }
+
+    fn description(&self) -> &'static str {
+        "LibreDWG dwg2dxf adapter (DWG -> DXF; auto-chains DXF -> SVG -> PNG/PDF)"
+    }
+
+    fn is_available(&self) -> bool {
+        self.bin.is_some()
+    }
+
+    fn edges(&self) -> &[ConversionEdge] {
+        DWG_EDGES
+    }
+
+    fn convert(&self, ctx: &ConversionContext<'_>) -> Result<Vec<PathBuf>, ConversionError> {
+        let bin = self
+            .bin
+            .as_ref()
+            .ok_or_else(|| ConversionError::EngineUnavailable {
+                engine: self.id().into(),
+            })?;
+        let status = std::process::Command::new(bin)
+            .arg("-y")
+            .arg("-o")
+            .arg(ctx.output)
+            .arg(ctx.input)
+            .output()
+            .map_err(|e| ConversionError::Failed(format!("failed to run dwg2dxf: {e}")))?;
+        if !status.status.success() {
+            let err = String::from_utf8_lossy(&status.stderr);
+            return Err(ConversionError::Failed(format!(
+                "dwg2dxf failed: {}",
+                err.trim()
+            )));
+        }
+        if !ctx.output.exists() {
+            return Err(ConversionError::Failed(
+                "dwg2dxf exited cleanly but produced no output file".into(),
+            ));
+        }
+        Ok(vec![ctx.output.clone()])
+    }
+}

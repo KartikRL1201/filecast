@@ -1,5 +1,5 @@
 use crate::archive::ArchiveConverter;
-use crate::cad_vector::CadVectorConverter;
+use crate::cad_vector::{CadVectorConverter, DwgConverter};
 use crate::containers::ContainerConverter;
 use crate::data::DataConverter;
 use crate::external::{FfmpegConverter, MagickConverter, SevenZipConverter};
@@ -15,6 +15,7 @@ use crate::installer::find_managed_binary;
 use crate::midi::MidiConverter;
 use crate::model3d::Model3dConverter;
 use crate::office_ooxml::OfficeOoxmlConverter;
+use crate::outlook::{MsgConverter, PstConverter};
 use crate::palettes::PaletteConverter;
 use crate::pdf_lopdf::{PdfLopdfConverter, merge_pdfs};
 use crate::pdf_tables::PdfTablesConverter;
@@ -99,8 +100,11 @@ impl EngineRegistry {
             Arc::new(GeoConverter::new()),
             Arc::new(Model3dConverter::new()),
             Arc::new(CadVectorConverter::new()),
+            Arc::new(DwgConverter::detect()),
             Arc::new(FontConverter::new()),
             Arc::new(MidiConverter::new()),
+            Arc::new(MsgConverter::new()),
+            Arc::new(PstConverter::detect()),
             Arc::new(PaletteConverter::new()),
             Arc::new(SubtitleConverter::new()),
             Arc::new(TextConverter::new()),
