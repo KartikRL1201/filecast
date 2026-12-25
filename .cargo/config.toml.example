@@ -1,0 +1,7 @@
+# Optional local Cargo config for faster linking on Linux x86_64.
+# Copy to .cargo/config.toml (gitignored) or ~/.cargo/config.toml if you have clang + lld installed.
+# Alternatively, swap lld for mold: rustflags = ["-C", "link-arg=-fuse-ld=mold"]
+
+[target.x86_64-unknown-linux-gnu]
+linker = "clang"
+rustflags = ["-C", "link-arg=-fuse-ld=lld"]

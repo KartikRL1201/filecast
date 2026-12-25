@@ -1,6 +1,6 @@
 use filecast_core::job::{ConversionContext, ConversionError, Converter};
 use filecast_core::planner::{ConversionEdge, EdgeFlags};
-use quick_xml::Reader;
+use quick_xml::{Reader, XmlVersion};
 use quick_xml::events::Event;
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
@@ -326,7 +326,13 @@ fn parse_shared_strings(xml: &str) -> Vec<String> {
                 _ => {}
             },
             Ok(Event::Text(t)) if in_t => {
-                cur.push_str(&t.unescape().unwrap_or_default());
+                cur.push_str(&t.xml_content(XmlVersion::Implicit1_0).unwrap_or_default());
+            }
+            Ok(Event::GeneralRef(r)) if in_t => {
+                let raw = format!("&{};", r.decode().unwrap_or_default());
+                if let Ok(ch) = quick_xml::escape::unescape(&raw) {
+                    cur.push_str(&ch);
+                }
             }
             Ok(Event::End(e)) => match local_name(e.name().as_ref()) {
                 b"t" => in_t = false,
@@ -363,11 +369,17 @@ fn parse_sheet_xml(xml: &str, shared: &[String]) -> Vec<Vec<String>> {
                     cur_col = cur_row.len();
                     for a in e.attributes().flatten() {
                         match a.key.as_ref() {
-                            b"t" => cur_type = a.unescape_value().unwrap_or_default().into_owned(),
+                            b"t" => {
+                                cur_type = a
+                                    .normalized_value(XmlVersion::Implicit1_0)
+                                    .unwrap_or_default()
+                                    .into_owned()
+                            }
                             b"r" => {
-                                if let Some(idx) =
-                                    parse_cell_col(&a.unescape_value().unwrap_or_default())
-                                {
+                                if let Some(idx) = parse_cell_col(
+                                    &a.normalized_value(XmlVersion::Implicit1_0)
+                                        .unwrap_or_default(),
+                                ) {
                                     cur_col = idx;
                                 }
                             }
@@ -380,7 +392,13 @@ fn parse_sheet_xml(xml: &str, shared: &[String]) -> Vec<Vec<String>> {
                 _ => {}
             },
             Ok(Event::Text(t)) if in_v || in_t => {
-                val_buf.push_str(&t.unescape().unwrap_or_default());
+                val_buf.push_str(&t.xml_content(XmlVersion::Implicit1_0).unwrap_or_default());
+            }
+            Ok(Event::GeneralRef(r)) if in_v || in_t => {
+                let raw = format!("&{};", r.decode().unwrap_or_default());
+                if let Ok(ch) = quick_xml::escape::unescape(&raw) {
+                    val_buf.push_str(&ch);
+                }
             }
             Ok(Event::End(e)) => match local_name(e.name().as_ref()) {
                 b"v" => in_v = false,
@@ -465,7 +483,7 @@ fn read_docx_blocks(path: &Path) -> Result<Vec<DocxBlock>, ConversionError> {
                 b"pStyle" if in_p => {
                     for a in e.attributes().flatten() {
                         if local_name(a.key.as_ref()) == b"val" {
-                            let val = a.unescape_value().unwrap_or_default();
+                            let val = a.normalized_value(XmlVersion::Implicit1_0).unwrap_or_default();
                             if let Some(rest) = val.strip_prefix("Heading")
                                 && let Ok(lvl) = rest.parse::<u8>()
                             {
@@ -481,7 +499,13 @@ fn read_docx_blocks(path: &Path) -> Result<Vec<DocxBlock>, ConversionError> {
                 _ => {}
             },
             Ok(Event::Text(t)) if in_t => {
-                p_text.push_str(&t.unescape().unwrap_or_default());
+                p_text.push_str(&t.xml_content(XmlVersion::Implicit1_0).unwrap_or_default());
+            }
+            Ok(Event::GeneralRef(r)) if in_t => {
+                let raw = format!("&{};", r.decode().unwrap_or_default());
+                if let Ok(ch) = quick_xml::escape::unescape(&raw) {
+                    p_text.push_str(&ch);
+                }
             }
             Ok(Event::End(e)) => match local_name(e.name().as_ref()) {
                 b"t" => in_t = false,
@@ -628,12 +652,18 @@ fn parse_html_tables(html: &str) -> Vec<Vec<Vec<String>>> {
                 }
             }
             Ok(Event::Text(t)) if in_cell => {
-                let s = t.unescape().unwrap_or_default();
+                let s = t.xml_content(XmlVersion::Implicit1_0).unwrap_or_default();
                 if !s.is_empty() {
                     if !cur_cell.is_empty() {
                         cur_cell.push(' ');
                     }
                     cur_cell.push_str(&s);
+                }
+            }
+            Ok(Event::GeneralRef(r)) if in_cell => {
+                let raw = format!("&{};", r.decode().unwrap_or_default());
+                if let Ok(ch) = quick_xml::escape::unescape(&raw) {
+                    cur_cell.push_str(&ch);
                 }
             }
             Ok(Event::End(e)) => {
@@ -684,7 +714,13 @@ fn parse_slide_paragraphs(xml: &str) -> Vec<String> {
                 _ => {}
             },
             Ok(Event::Text(t)) if in_t => {
-                cur.push_str(&t.unescape().unwrap_or_default());
+                cur.push_str(&t.xml_content(XmlVersion::Implicit1_0).unwrap_or_default());
+            }
+            Ok(Event::GeneralRef(r)) if in_t => {
+                let raw = format!("&{};", r.decode().unwrap_or_default());
+                if let Ok(ch) = quick_xml::escape::unescape(&raw) {
+                    cur.push_str(&ch);
+                }
             }
             Ok(Event::End(e)) => match local_name(e.name().as_ref()) {
                 b"t" => in_t = false,

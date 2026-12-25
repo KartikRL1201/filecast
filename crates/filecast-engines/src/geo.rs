@@ -1,6 +1,6 @@
 use filecast_core::job::{ConversionContext, ConversionError, Converter};
 use filecast_core::planner::ConversionEdge;
-use quick_xml::Reader;
+use quick_xml::{Reader, XmlVersion};
 use quick_xml::events::Event;
 use serde_json::{Value, json};
 use std::fs;
@@ -132,7 +132,7 @@ fn parse_gpx(raw: &str) -> Result<Vec<GeoPoint>, ConversionError> {
                     let mut lon = None;
                     for a in e.attributes().flatten() {
                         let k = String::from_utf8_lossy(a.key.as_ref());
-                        let val = a.unescape_value().unwrap_or_default();
+                        let val = a.normalized_value(XmlVersion::Implicit1_0).unwrap_or_default();
                         if k == "lat" {
                             lat = val.parse::<f64>().ok();
                         } else if k == "lon" {
@@ -158,7 +158,7 @@ fn parse_gpx(raw: &str) -> Result<Vec<GeoPoint>, ConversionError> {
                     let mut lon = None;
                     for a in e.attributes().flatten() {
                         let k = String::from_utf8_lossy(a.key.as_ref());
-                        let val = a.unescape_value().unwrap_or_default();
+                        let val = a.normalized_value(XmlVersion::Implicit1_0).unwrap_or_default();
                         if k == "lat" {
                             lat = val.parse::<f64>().ok();
                         } else if k == "lon" {
@@ -177,11 +177,21 @@ fn parse_gpx(raw: &str) -> Result<Vec<GeoPoint>, ConversionError> {
             }
             Ok(Event::Text(t)) => {
                 if let Some(p) = cur.as_mut() {
-                    let txt = t.unescape().unwrap_or_default().into_owned();
+                    let txt = t.xml_content(XmlVersion::Implicit1_0).unwrap_or_default();
                     if cur_tag == "name" {
-                        p.name = txt;
+                        p.name.push_str(&txt);
                     } else if cur_tag == "ele" {
                         p.ele = txt.parse::<f64>().ok();
+                    }
+                }
+            }
+            Ok(Event::GeneralRef(r)) => {
+                if let Some(p) = cur.as_mut()
+                    && cur_tag == "name"
+                {
+                    let raw = format!("&{};", r.decode().unwrap_or_default());
+                    if let Ok(ch) = quick_xml::escape::unescape(&raw) {
+                        p.name.push_str(&ch);
                     }
                 }
             }
@@ -216,9 +226,9 @@ fn parse_kml(raw: &str) -> Result<Vec<GeoPoint>, ConversionError> {
                 cur_tag = String::from_utf8_lossy(e.name().as_ref()).into_owned();
             }
             Ok(Event::Text(t)) => {
-                let txt = t.unescape().unwrap_or_default().into_owned();
+                let txt = t.xml_content(XmlVersion::Implicit1_0).unwrap_or_default();
                 if cur_tag == "name" {
-                    cur_name = txt;
+                    cur_name.push_str(&txt);
                 } else if cur_tag == "coordinates" {
                     for tuple in txt.split_whitespace() {
                         let parts: Vec<&str> = tuple.split(',').collect();

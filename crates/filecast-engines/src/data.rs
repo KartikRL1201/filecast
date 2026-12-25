@@ -1,5 +1,6 @@
 use filecast_core::job::{ConversionContext, ConversionError, Converter};
 use filecast_core::planner::ConversionEdge;
+use quick_xml::XmlVersion;
 use quick_xml::events::{BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::{Reader, Writer};
 use serde_json::{Map, Value};
@@ -112,17 +113,40 @@ fn parse_xml(text: &str) -> Result<Value, ConversionError> {
                 let mut map = Map::new();
                 for attr in e.attributes().flatten() {
                     let k = format!("@{}", String::from_utf8_lossy(attr.key.as_ref()));
-                    let v = attr.unescape_value().unwrap_or_default().into_owned();
+                    let v = attr
+                        .normalized_value(XmlVersion::Implicit1_0)
+                        .unwrap_or_default()
+                        .into_owned();
                     map.insert(k, Value::String(v));
                 }
                 stack.push((name, map, None));
             }
             Ok(Event::Text(t)) => {
-                let val = t.unescape().unwrap_or_default().into_owned();
+                let val = t
+                    .xml_content(XmlVersion::Implicit1_0)
+                    .unwrap_or_default()
+                    .into_owned();
                 if !val.is_empty()
                     && let Some(top) = stack.last_mut()
                 {
-                    top.2 = Some(val);
+                    match top.2.as_mut() {
+                        Some(existing) => existing.push_str(&val),
+                        None => top.2 = Some(val),
+                    }
+                }
+            }
+            Ok(Event::GeneralRef(r)) => {
+                let raw = format!("&{};", r.decode().unwrap_or_default());
+                let val = quick_xml::escape::unescape(&raw)
+                    .unwrap_or_default()
+                    .into_owned();
+                if !val.is_empty()
+                    && let Some(top) = stack.last_mut()
+                {
+                    match top.2.as_mut() {
+                        Some(existing) => existing.push_str(&val),
+                        None => top.2 = Some(val),
+                    }
                 }
             }
             Ok(Event::End(_)) => {

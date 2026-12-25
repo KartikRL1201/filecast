@@ -1,6 +1,6 @@
 use filecast_core::job::{ConversionContext, ConversionError, Converter};
 use filecast_core::planner::ConversionEdge;
-use quick_xml::Reader;
+use quick_xml::{Reader, XmlVersion};
 use quick_xml::events::Event;
 use std::fs;
 use std::path::PathBuf;
@@ -27,7 +27,7 @@ impl Default for CadVectorConverter {
 fn attr_f64(e: &quick_xml::events::BytesStart<'_>, name: &[u8]) -> Option<f64> {
     for a in e.attributes().flatten() {
         if a.key.as_ref() == name {
-            let v = a.unescape_value().ok()?;
+            let v = a.normalized_value(XmlVersion::Implicit1_0).ok()?;
             let clean = v
                 .trim()
                 .trim_end_matches("px")
@@ -42,7 +42,11 @@ fn attr_f64(e: &quick_xml::events::BytesStart<'_>, name: &[u8]) -> Option<f64> {
 fn attr_str(e: &quick_xml::events::BytesStart<'_>, name: &[u8]) -> Option<String> {
     for a in e.attributes().flatten() {
         if a.key.as_ref() == name {
-            return Some(a.unescape_value().ok()?.into_owned());
+            return Some(
+                a.normalized_value(XmlVersion::Implicit1_0)
+                    .ok()?
+                    .into_owned(),
+            );
         }
     }
     None

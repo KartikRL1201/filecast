@@ -15,15 +15,20 @@ YAZI_PLUGIN_DIR="${CONFIG_HOME}/yazi/plugins/filecast.yazi"
 SYSTEMD_DIR="${CONFIG_HOME}/systemd/user"
 KWIN_SCRIPT_DIR="${REPO_ROOT}/integrations/kde/kwin/filecast-donut"
 
+REPO_SLUG="KartikRL1201/filecast"
+ASSET_NAME="filecast-linux-x86_64.tar.gz"
+
 INSTALL_ALL=0
 UNINSTALL=0
+FROM_SOURCE=0
 
 for arg in "$@"; do
     case "${arg}" in
         --all) INSTALL_ALL=1 ;;
         --uninstall) UNINSTALL=1 ;;
+        --from-source) FROM_SOURCE=1 ;;
         -h|--help)
-            echo "Usage: ./integrations/install.sh [--all | --uninstall]"
+            echo "Usage: ./integrations/install.sh [--all | --from-source | --uninstall]"
             exit 0
             ;;
         *)
@@ -65,18 +70,81 @@ if [[ "${UNINSTALL}" -eq 1 ]]; then
     exit 0
 fi
 
-for bin in filecast filecast-donut filecastd; do
-    if [[ ! -x "${REPO_ROOT}/target/release/${bin}" ]]; then
-        echo "Missing release binary: ${REPO_ROOT}/target/release/${bin}" >&2
-        echo "Run: cargo build --release" >&2
+mkdir -p "${BIN_DIR}" "${SYSTEMD_DIR}"
+
+has_local_release() {
+    [[ -x "${REPO_ROOT}/target/release/filecast" ]] \
+        && [[ -x "${REPO_ROOT}/target/release/filecast-donut" ]] \
+        && [[ -x "${REPO_ROOT}/target/release/filecastd" ]]
+}
+
+has_local_dist() {
+    [[ -x "${REPO_ROOT}/target/dist/filecast" ]] \
+        && [[ -x "${REPO_ROOT}/target/dist/filecast-donut" ]] \
+        && [[ -x "${REPO_ROOT}/target/dist/filecastd" ]]
+}
+
+download_prebuilt() {
+    if ! command -v curl >/dev/null 2>&1 || ! command -v sha256sum >/dev/null 2>&1; then
+        return 1
+    fi
+    local arch
+    arch="$(uname -m)"
+    if [[ "${arch}" != "x86_64" ]]; then
+        return 1
+    fi
+    local base_url="https://github.com/${REPO_SLUG}/releases/latest/download"
+    local tmp
+    tmp="$(mktemp -d)"
+    echo "Downloading prebuilt FileCast binaries (~6 MB)..."
+    if curl -fsSL "${base_url}/${ASSET_NAME}" -o "${tmp}/${ASSET_NAME}" \
+        && curl -fsSL "${base_url}/SHA256SUMS" -o "${tmp}/SHA256SUMS" \
+        && (cd "${tmp}" && grep "  ${ASSET_NAME}$" SHA256SUMS | sha256sum -c -) \
+        && tar -xzf "${tmp}/${ASSET_NAME}" -C "${BIN_DIR}" filecast filecast-donut filecastd; then
+        chmod 755 "${BIN_DIR}/filecast" "${BIN_DIR}/filecast-donut" "${BIN_DIR}/filecastd"
+        rm -rf "${tmp}"
+        return 0
+    fi
+    rm -rf "${tmp}"
+    return 1
+}
+
+build_from_source() {
+    if ! command -v cargo >/dev/null 2>&1; then
+        echo "cargo not found and no prebuilt release is available." >&2
         exit 1
     fi
-done
+    echo "Building FileCast from source (cargo build --release)..."
+    local extra_args=()
+    if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists libzstd 2>/dev/null; then
+        extra_args+=(--features filecast-engines/system-zstd)
+    fi
+    if [[ -z "${RUSTFLAGS:-}" ]] && command -v clang >/dev/null 2>&1 && command -v lld >/dev/null 2>&1; then
+        (cd "${REPO_ROOT}" && RUSTFLAGS="-C linker=clang -C link-arg=-fuse-ld=lld" cargo build --release "${extra_args[@]}")
+    else
+        (cd "${REPO_ROOT}" && cargo build --release "${extra_args[@]}")
+    fi
+    install -m 755 "${REPO_ROOT}/target/release/filecast" "${BIN_DIR}/filecast"
+    install -m 755 "${REPO_ROOT}/target/release/filecast-donut" "${BIN_DIR}/filecast-donut"
+    install -m 755 "${REPO_ROOT}/target/release/filecastd" "${BIN_DIR}/filecastd"
+}
 
-mkdir -p "${BIN_DIR}" "${SYSTEMD_DIR}"
-install -m 755 "${REPO_ROOT}/target/release/filecast" "${BIN_DIR}/filecast"
-install -m 755 "${REPO_ROOT}/target/release/filecast-donut" "${BIN_DIR}/filecast-donut"
-install -m 755 "${REPO_ROOT}/target/release/filecastd" "${BIN_DIR}/filecastd"
+if [[ "${FROM_SOURCE}" -eq 1 ]]; then
+    build_from_source
+elif has_local_dist; then
+    install -m 755 "${REPO_ROOT}/target/dist/filecast" "${BIN_DIR}/filecast"
+    install -m 755 "${REPO_ROOT}/target/dist/filecast-donut" "${BIN_DIR}/filecast-donut"
+    install -m 755 "${REPO_ROOT}/target/dist/filecastd" "${BIN_DIR}/filecastd"
+elif has_local_release; then
+    install -m 755 "${REPO_ROOT}/target/release/filecast" "${BIN_DIR}/filecast"
+    install -m 755 "${REPO_ROOT}/target/release/filecast-donut" "${BIN_DIR}/filecast-donut"
+    install -m 755 "${REPO_ROOT}/target/release/filecastd" "${BIN_DIR}/filecastd"
+elif download_prebuilt; then
+    echo "Installed prebuilt release binaries."
+else
+    echo "No prebuilt release found yet; falling back to local build."
+    build_from_source
+fi
 
 INSTALLED_MENUS=()
 

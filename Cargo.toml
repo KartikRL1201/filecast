@@ -40,7 +40,7 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 brotli = "7"
 zstd = "0.13"
 csv = "1"
-quick-xml = "0.37"
+quick-xml = "0.41"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 lopdf = { version = "0.36", default-features = false }
 
@@ -55,8 +55,17 @@ rustix = { version = "1", features = ["fs", "pipe", "event", "process"] }
 # Testing
 tempfile = "3"
 
+# Fast local production builds: parallel codegen, no cross-crate LTO bottleneck.
 [profile.release]
+opt-level = 2
+lto = false
+codegen-units = 16
+strip = true
+
+# CI / distribution builds: smallest binaries & peak optimization.
+[profile.dist]
+inherits = "release"
+opt-level = 3
 lto = "thin"
 codegen-units = 1
 strip = true
-opt-level = 3

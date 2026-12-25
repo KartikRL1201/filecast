@@ -38,11 +38,20 @@ FileCast is a fast, offline, Linux-first Rust file converter inspired by [Filee]
 ```sh
 git clone https://github.com/KartikRL1201/filecast.git
 cd filecast
-cargo build --release
 ./integrations/install.sh
 ```
 
-No root required. `./integrations/install.sh` auto-detects your installed file managers (pass `--all` to install every menu) and installs:
+No root required. `./integrations/install.sh`:
+1. Installs local `target/dist/*` or `target/release/*` binaries if present.
+2. Otherwise downloads the prebuilt **~6 MB** stripped `filecast-linux-x86_64.tar.gz` from GitHub Releases (verified via `SHA256SUMS`, **zero compile time**).
+3. Falls back to building from source (`./integrations/install.sh --from-source`), automatically enabling `clang`+`lld` and system `libzstd` when available.
+
+For developers building from source:
+- `cargo build --release` uses parallel `codegen-units = 16`, `opt-level = 2`, and `lto = false` for faster local builds & near-instant incremental links.
+- `cargo build --profile dist` uses `opt-level = 3`, `lto = "thin"`, and `codegen-units = 1` (used by `.github/workflows/release.yml` for GitHub Releases).
+- Optional fast linker config: copy `.cargo/config.toml.example` to `.cargo/config.toml`.
+
+It auto-detects your installed file managers (pass `--all` to install every menu) and installs:
 - Binaries to `~/.local/bin/{filecast,filecast-donut,filecastd}`
 - **File manager integrations:**
   - **Dolphin (KDE)** — ServiceMenu (`0755`) + KWin 6 script (borderless, centered on cursor, active Activity/desktop)

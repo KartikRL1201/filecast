@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 description = "Built-in pure-Rust conversion engines and external engine adapters for FileCast."
 
+[features]
+default = []
+# Opt-in for local distro builds to skip compiling bundled C zstd-sys from source.
+system-zstd = ["zstd/pkg-config"]
+
 [dependencies]
 filecast-core.workspace = true
 thiserror.workspace = true
