@@ -1,15 +1,25 @@
 use filecast_core::job::{ConversionContext, ConversionError, Converter};
 use filecast_core::planner::ConversionEdge;
+use serde_json::{Value, json};
 use std::fs;
 use std::path::PathBuf;
 
 const EDGES: &[ConversionEdge] = &[
     ConversionEdge::new("obj", "stl", 10),
     ConversionEdge::new("obj", "ply", 10),
+    ConversionEdge::new("obj", "glb", 10),
     ConversionEdge::new("stl", "obj", 10),
     ConversionEdge::new("stl", "ply", 10),
+    ConversionEdge::new("stl", "glb", 10),
     ConversionEdge::new("ply", "obj", 10),
     ConversionEdge::new("ply", "stl", 10),
+    ConversionEdge::new("ply", "glb", 10),
+    ConversionEdge::new("glb", "obj", 10),
+    ConversionEdge::new("glb", "stl", 10),
+    ConversionEdge::new("glb", "ply", 10),
+    ConversionEdge::new("gltf", "obj", 10),
+    ConversionEdge::new("gltf", "stl", 10),
+    ConversionEdge::new("gltf", "ply", 10),
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -254,13 +264,213 @@ fn write_ply(tris: &[Triangle]) -> String {
     out
 }
 
+fn read_f32_le(bin: &[u8], off: usize) -> Option<f32> {
+    let s = bin.get(off..off + 4)?;
+    Some(f32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+}
+
+fn parse_gltf_json_and_bin(doc: &Value, bin: &[u8]) -> Result<Vec<Triangle>, ConversionError> {
+    let views = doc
+        .get("bufferViews")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| ConversionError::Failed("glTF missing bufferViews".into()))?;
+    let accessors = doc
+        .get("accessors")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| ConversionError::Failed("glTF missing accessors".into()))?;
+    let meshes = doc
+        .get("meshes")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| ConversionError::Failed("glTF missing meshes".into()))?;
+
+    let mut tris = Vec::new();
+    for mesh in meshes {
+        let Some(prims) = mesh.get("primitives").and_then(|p| p.as_array()) else {
+            continue;
+        };
+        for prim in prims {
+            let Some(pos_idx) = prim
+                .pointer("/attributes/POSITION")
+                .and_then(|v| v.as_u64())
+                .map(|i| i as usize)
+            else {
+                continue;
+            };
+            let Some(pos_acc) = accessors.get(pos_idx) else {
+                continue;
+            };
+            let pos_count = pos_acc.get("count").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+            let pos_bv_idx = pos_acc.get("bufferView").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+            let pos_bv = match views.get(pos_bv_idx) {
+                Some(bv) => bv,
+                None => continue,
+            };
+            let pos_base = pos_bv.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize
+                + pos_acc.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+            let stride = pos_bv
+                .get("byteStride")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(12) as usize;
+
+            let mut verts = Vec::with_capacity(pos_count);
+            for i in 0..pos_count {
+                let off = pos_base + i * stride;
+                if let (Some(x), Some(y), Some(z)) = (
+                    read_f32_le(bin, off),
+                    read_f32_le(bin, off + 4),
+                    read_f32_le(bin, off + 8),
+                ) {
+                    verts.push(Vec3(x, y, z));
+                }
+            }
+
+            if let Some(idx_acc_i) = prim.get("indices").and_then(|v| v.as_u64()).map(|i| i as usize)
+                && let Some(idx_acc) = accessors.get(idx_acc_i)
+            {
+                let count = idx_acc.get("count").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                let comp = idx_acc.get("componentType").and_then(|v| v.as_u64()).unwrap_or(5123);
+                let bv_idx = idx_acc.get("bufferView").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                let Some(bv) = views.get(bv_idx) else {
+                    continue;
+                };
+                let base = bv.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize
+                    + idx_acc.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+
+                let mut indices = Vec::with_capacity(count);
+                for i in 0..count {
+                    let val = match comp {
+                        5121 => bin.get(base + i).map(|&b| b as usize),
+                        5123 => bin
+                            .get(base + i * 2..base + i * 2 + 2)
+                            .map(|s| u16::from_le_bytes([s[0], s[1]]) as usize),
+                        5125 => bin
+                            .get(base + i * 4..base + i * 4 + 4)
+                            .map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]) as usize),
+                        _ => None,
+                    };
+                    if let Some(v) = val {
+                        indices.push(v);
+                    }
+                }
+                for chunk in indices.chunks_exact(3) {
+                    if let (Some(&a), Some(&b), Some(&c)) =
+                        (verts.get(chunk[0]), verts.get(chunk[1]), verts.get(chunk[2]))
+                    {
+                        tris.push(Triangle { v: [a, b, c] });
+                    }
+                }
+            } else {
+                for chunk in verts.chunks_exact(3) {
+                    tris.push(Triangle {
+                        v: [chunk[0], chunk[1], chunk[2]],
+                    });
+                }
+            }
+        }
+    }
+    Ok(tris)
+}
+
+fn parse_glb(bytes: &[u8]) -> Result<Vec<Triangle>, ConversionError> {
+    if bytes.len() < 20 || &bytes[0..4] != b"glTF" {
+        return Err(ConversionError::Failed("not a valid GLB file".into()));
+    }
+    let mut pos = 12usize;
+    let mut json_chunk: Option<&[u8]> = None;
+    let mut bin_chunk: &[u8] = &[];
+    while pos + 8 <= bytes.len() {
+        let len = u32::from_le_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]])
+            as usize;
+        let ctype = &bytes[pos + 4..pos + 8];
+        pos += 8;
+        let end = (pos + len).min(bytes.len());
+        if ctype == b"JSON" {
+            json_chunk = Some(&bytes[pos..end]);
+        } else if ctype == b"BIN\x00" {
+            bin_chunk = &bytes[pos..end];
+        }
+        pos = end;
+    }
+    let json_bytes = json_chunk.ok_or_else(|| ConversionError::Failed("GLB missing JSON chunk".into()))?;
+    let doc: Value = serde_json::from_slice(json_bytes)
+        .map_err(|e| ConversionError::Failed(format!("invalid GLB JSON: {e}")))?;
+    parse_gltf_json_and_bin(&doc, bin_chunk)
+}
+
+fn parse_gltf(bytes: &[u8], base_path: &std::path::Path) -> Result<Vec<Triangle>, ConversionError> {
+    let doc: Value = serde_json::from_slice(bytes)
+        .map_err(|e| ConversionError::Failed(format!("invalid glTF JSON: {e}")))?;
+    let uri = doc
+        .pointer("/buffers/0/uri")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| ConversionError::Failed("glTF missing buffer URI".into()))?;
+    let bin_path = base_path.parent().unwrap_or_else(|| std::path::Path::new(".")).join(uri);
+    let bin = fs::read(&bin_path)
+        .map_err(|e| ConversionError::Failed(format!("failed to read glTF buffer {}: {e}", bin_path.display())))?;
+    parse_gltf_json_and_bin(&doc, &bin)
+}
+
+fn write_glb(tris: &[Triangle]) -> Vec<u8> {
+    let mut bin = Vec::with_capacity(tris.len() * 36);
+    let (mut min_v, mut max_v) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for t in tris {
+        for v in t.v {
+            let arr = [v.0, v.1, v.2];
+            for k in 0..3 {
+                min_v[k] = min_v[k].min(arr[k]);
+                max_v[k] = max_v[k].max(arr[k]);
+            }
+            bin.extend_from_slice(&v.0.to_le_bytes());
+            bin.extend_from_slice(&v.1.to_le_bytes());
+            bin.extend_from_slice(&v.2.to_le_bytes());
+        }
+    }
+    let vert_count = tris.len() * 3;
+    let gltf = json!({
+        "asset": { "version": "2.0", "generator": "FileCast" },
+        "scene": 0,
+        "scenes": [{ "nodes": [0] }],
+        "nodes": [{ "mesh": 0 }],
+        "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 }, "mode": 4 }] }],
+        "buffers": [{ "byteLength": bin.len() }],
+        "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": bin.len(), "target": 34962 }],
+        "accessors": [{
+            "bufferView": 0,
+            "componentType": 5126,
+            "count": vert_count,
+            "type": "VEC3",
+            "min": min_v,
+            "max": max_v
+        }]
+    });
+    let mut json_bytes = serde_json::to_vec(&gltf).unwrap();
+    while json_bytes.len() % 4 != 0 {
+        json_bytes.push(b' ');
+    }
+    while bin.len() % 4 != 0 {
+        bin.push(0);
+    }
+    let total_len = 12 + 8 + json_bytes.len() + 8 + bin.len();
+    let mut out = Vec::with_capacity(total_len);
+    out.extend_from_slice(b"glTF");
+    out.extend_from_slice(&2u32.to_le_bytes());
+    out.extend_from_slice(&(total_len as u32).to_le_bytes());
+    out.extend_from_slice(&(json_bytes.len() as u32).to_le_bytes());
+    out.extend_from_slice(b"JSON");
+    out.extend_from_slice(&json_bytes);
+    out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+    out.extend_from_slice(b"BIN\x00");
+    out.extend_from_slice(&bin);
+    out
+}
+
 impl Converter for Model3dConverter {
     fn id(&self) -> &'static str {
         "model3d-rs"
     }
 
     fn description(&self) -> &'static str {
-        "Built-in pure-Rust 3D mesh converter (OBJ, STL ASCII/binary, PLY)"
+        "Built-in pure-Rust 3D mesh converter (OBJ, STL, PLY, GLB, glTF)"
     }
 
     fn is_available(&self) -> bool {
@@ -277,6 +487,8 @@ impl Converter for Model3dConverter {
             "obj" => parse_obj(&String::from_utf8_lossy(&bytes))?,
             "stl" => parse_stl(&bytes)?,
             "ply" => parse_ply(&String::from_utf8_lossy(&bytes))?,
+            "glb" => parse_glb(&bytes)?,
+            "gltf" => parse_gltf(&bytes, ctx.input)?,
             _ => {
                 return Err(ConversionError::Unsupported(format!(
                     "model3d-rs cannot read '{}'",
@@ -292,6 +504,7 @@ impl Converter for Model3dConverter {
             "stl" => fs::write(ctx.output, write_binary_stl(&tris))?,
             "obj" => fs::write(ctx.output, write_obj(&tris))?,
             "ply" => fs::write(ctx.output, write_ply(&tris))?,
+            "glb" => fs::write(ctx.output, write_glb(&tris))?,
             other => {
                 return Err(ConversionError::Unsupported(format!(
                     "model3d-rs cannot write '{other}'"

@@ -327,6 +327,8 @@ impl FormatRegistry {
         FileFormat::new("xm", "FastTracker XM", FormatCategory::Audio, &["xm"], false),
         FileFormat::new("it", "Impulse Tracker IT", FormatCategory::Audio, &["it"], false),
         FileFormat::new("s3m", "ScreamTracker S3M", FormatCategory::Audio, &["s3m"], false),
+        FileFormat::new("mid", "MIDI", FormatCategory::Audio, &["mid", "midi"], false),
+        FileFormat::new("musicxml", "MusicXML", FormatCategory::Audio, &["musicxml", "mxl"], true),
         // Subtitles
         FileFormat::new("srt", "SRT", FormatCategory::Subtitle, &["srt"], true),
         FileFormat::new("ass", "ASS", FormatCategory::Subtitle, &["ass"], true),
@@ -421,6 +423,7 @@ impl FormatRegistry {
         FileFormat::new("geojson", "GeoJSON", FormatCategory::Geo, &["geojson"], true),
         FileFormat::new("kml", "KML", FormatCategory::Geo, &["kml"], true),
         FileFormat::new("kmz", "KMZ", FormatCategory::Geo, &["kmz"], false),
+        FileFormat::new("shp", "Shapefile (SHP)", FormatCategory::Geo, &["shp"], false),
         FileFormat::new("gpx", "GPX", FormatCategory::Geo, &["gpx"], true),
     ];
 

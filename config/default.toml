@@ -12,6 +12,9 @@ engine_priority = [
     "records-rs",
     "geo-rs",
     "model3d-rs",
+    "cad-rs",
+    "font-rs",
+    "midi-rs",
     "palettes-rs",
     "subtitles-rs",
     "text-rs",
@@ -326,6 +329,36 @@ label = "PLY"
 target_format = "ply"
 
 [[presets]]
+id = "m3d-glb"
+label = "GLB"
+target_format = "glb"
+
+[[presets]]
+id = "cad-dxf"
+label = "DXF"
+target_format = "dxf"
+
+[[presets]]
+id = "font-ttf"
+label = "TTF"
+target_format = "ttf"
+
+[[presets]]
+id = "font-otf"
+label = "OTF"
+target_format = "otf"
+
+[[presets]]
+id = "font-woff"
+label = "WOFF"
+target_format = "woff"
+
+[[presets]]
+id = "music-xml"
+label = "MusicXML"
+target_format = "musicxml"
+
+[[presets]]
 id = "pal-gpl"
 label = "GPL"
 target_format = "gpl"
@@ -417,7 +450,28 @@ back_presets = []
 id = "models3d"
 name = "3D"
 categories = ["model3d"]
-front_presets = ["m3d-obj", "m3d-stl", "m3d-ply", "arc-zip"]
+front_presets = ["m3d-glb", "m3d-obj", "m3d-stl", "m3d-ply", "arc-zip"]
+back_presets = []
+
+[[profiles]]
+id = "cad"
+name = "CAD"
+categories = ["cad"]
+front_presets = ["pal-svg", "img-png", "doc-pdf", "cad-dxf", "arc-zip"]
+back_presets = []
+
+[[profiles]]
+id = "fonts"
+name = "Fonts"
+categories = ["font"]
+front_presets = ["font-woff", "font-ttf", "font-otf", "arc-zip"]
+back_presets = []
+
+[[profiles]]
+id = "midi"
+name = "MIDI"
+extensions = ["mid", "midi"]
+front_presets = ["music-xml", "arc-zip"]
 back_presets = []
 
 [[profiles]]

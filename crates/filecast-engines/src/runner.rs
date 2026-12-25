@@ -1,14 +1,18 @@
 use crate::archive::ArchiveConverter;
+use crate::cad_vector::CadVectorConverter;
 use crate::containers::ContainerConverter;
 use crate::data::DataConverter;
 use crate::external::{FfmpegConverter, MagickConverter, SevenZipConverter};
 use crate::external_extra::{
     CalibreConverter, ExifToolConverter, GhostscriptConverter, LibreOfficeConverter,
     PandocConverter, PopplerConverter, RhwpConverter, TesseractConverter, WeasyPrintConverter,
+    WhisperConverter,
 };
+use crate::fonts::FontConverter;
 use crate::geo::GeoConverter;
 use crate::image_rs::ImageRsConverter;
 use crate::installer::find_managed_binary;
+use crate::midi::MidiConverter;
 use crate::model3d::Model3dConverter;
 use crate::office_ooxml::OfficeOoxmlConverter;
 use crate::palettes::PaletteConverter;
@@ -94,6 +98,9 @@ impl EngineRegistry {
             Arc::new(RecordsConverter::new()),
             Arc::new(GeoConverter::new()),
             Arc::new(Model3dConverter::new()),
+            Arc::new(CadVectorConverter::new()),
+            Arc::new(FontConverter::new()),
+            Arc::new(MidiConverter::new()),
             Arc::new(PaletteConverter::new()),
             Arc::new(SubtitleConverter::new()),
             Arc::new(TextConverter::new()),
@@ -110,6 +117,7 @@ impl EngineRegistry {
             Arc::new(RhwpConverter::detect()),
             Arc::new(WeasyPrintConverter::detect()),
             Arc::new(TesseractConverter::detect()),
+            Arc::new(WhisperConverter::detect()),
             Arc::new(ExifToolConverter::detect()),
             Arc::new(SevenZipConverter::detect()),
         ];

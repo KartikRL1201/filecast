@@ -817,3 +817,181 @@ fn pdf_to_svg_and_tables_when_poppler_installed() {
     assert!(xlsx_res.outcomes[0].error.is_none(), "{:?}", xlsx_res.outcomes[0].error);
     assert!(xlsx_res.outcomes[0].outputs[0].exists());
 }
+
+#[test]
+fn cad_svg_dxf_round_trip_and_dxf_to_png() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = EngineRegistry::with_defaults();
+    let svg = dir.path().join("part.svg");
+    fs::write(
+        &svg,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect x="10" y="10" width="80" height="80"/><circle cx="50" cy="50" r="20"/></svg>"#,
+    )
+    .unwrap();
+
+    let dxf_res = registry.execute_job(
+        &JobRequest {
+            inputs: vec![svg],
+            target_format: "dxf".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(dxf_res.outcomes[0].error.is_none(), "{:?}", dxf_res.outcomes[0].error);
+    let dxf_path = dxf_res.outcomes[0].outputs[0].clone();
+    let dxf_body = fs::read_to_string(&dxf_path).unwrap();
+    assert!(dxf_body.contains("CIRCLE"));
+
+    // Multi-hop: DXF -> SVG (cad-rs) -> PNG (svg-resvg)!
+    let png_res = registry.execute_job(
+        &JobRequest {
+            inputs: vec![dxf_path],
+            target_format: "png".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(png_res.outcomes[0].error.is_none(), "{:?}", png_res.outcomes[0].error);
+    assert!(png_res.outcomes[0].outputs[0].exists());
+}
+
+#[test]
+fn model3d_glb_round_trip_and_shp_to_geojson() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = EngineRegistry::with_defaults();
+
+    // OBJ -> GLB -> OBJ
+    let obj = dir.path().join("mesh.obj");
+    fs::write(&obj, "v 0 0 0\nv 2 0 0\nv 0 2 0\nf 1 2 3\n").unwrap();
+    let glb_res = registry.execute_job(
+        &JobRequest {
+            inputs: vec![obj],
+            target_format: "glb".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(glb_res.outcomes[0].error.is_none(), "{:?}", glb_res.outcomes[0].error);
+    let glb_path = glb_res.outcomes[0].outputs[0].clone();
+    assert_eq!(&fs::read(&glb_path).unwrap()[0..4], b"glTF");
+
+    let back_obj = registry.execute_job(
+        &JobRequest {
+            inputs: vec![glb_path],
+            target_format: "obj".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule {
+                folder_mode: FolderMode::Subfolder,
+                subfolder_name: "back".into(),
+                ..Default::default()
+            },
+        },
+        &[],
+    );
+    assert!(back_obj.outcomes[0].error.is_none(), "{:?}", back_obj.outcomes[0].error);
+    assert!(fs::read_to_string(&back_obj.outcomes[0].outputs[0]).unwrap().contains("f 1 2 3"));
+
+    // Minimal valid ESRI Shapefile (.shp) with 1 Point record -> GeoJSON
+    let shp = dir.path().join("pt.shp");
+    let mut bytes = vec![0u8; 100];
+    bytes[0..4].copy_from_slice(&9994i32.to_be_bytes());
+    bytes[24..28].copy_from_slice(&((100 + 8 + 20) as i32 / 2).to_be_bytes());
+    bytes[28..32].copy_from_slice(&1000i32.to_le_bytes());
+    bytes[32..36].copy_from_slice(&1i32.to_le_bytes()); // Point
+    bytes.extend_from_slice(&1i32.to_be_bytes()); // record 1
+    bytes.extend_from_slice(&10i32.to_be_bytes()); // 10 words = 20 bytes
+    bytes.extend_from_slice(&1i32.to_le_bytes()); // Point shape
+    bytes.extend_from_slice(&77.59f64.to_le_bytes()); // lon
+    bytes.extend_from_slice(&12.97f64.to_le_bytes()); // lat
+    fs::write(&shp, bytes).unwrap();
+
+    let gj_res = registry.execute_job(
+        &JobRequest {
+            inputs: vec![shp],
+            target_format: "geojson".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(gj_res.outcomes[0].error.is_none(), "{:?}", gj_res.outcomes[0].error);
+    assert!(fs::read_to_string(&gj_res.outcomes[0].outputs[0]).unwrap().contains("77.59"));
+}
+
+#[test]
+fn midi_to_musicxml_and_font_ttf_woff_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let registry = EngineRegistry::with_defaults();
+
+    // Minimal Standard MIDI file: 1 note (Middle C = 60)
+    let mid = dir.path().join("song.mid");
+    let track: Vec<u8> = vec![
+        0x00, 0x90, 60, 100, // delta 0, Note On C4
+        0x83, 0x60, 0x80, 60, 0, // delta 480, Note Off C4
+        0x00, 0xFF, 0x2F, 0x00, // End of track
+    ];
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"MThd");
+    bytes.extend_from_slice(&6u32.to_be_bytes());
+    bytes.extend_from_slice(&0u16.to_be_bytes()); // format 0
+    bytes.extend_from_slice(&1u16.to_be_bytes()); // 1 track
+    bytes.extend_from_slice(&480u16.to_be_bytes()); // ticks/quarter
+    bytes.extend_from_slice(b"MTrk");
+    bytes.extend_from_slice(&(track.len() as u32).to_be_bytes());
+    bytes.extend_from_slice(&track);
+    fs::write(&mid, bytes).unwrap();
+
+    let xml_res = registry.execute_job(
+        &JobRequest {
+            inputs: vec![mid],
+            target_format: "musicxml".into(),
+            options: ConversionOptions::default(),
+            output: OutputRule::default(),
+        },
+        &[],
+    );
+    assert!(xml_res.outcomes[0].error.is_none(), "{:?}", xml_res.outcomes[0].error);
+    let xml = fs::read_to_string(&xml_res.outcomes[0].outputs[0]).unwrap();
+    assert!(xml.contains("<step>C</step>"));
+    assert!(xml.contains("<octave>4</octave>"));
+
+    // Font round-trip using a real system TTF if present!
+    let sys_ttf = std::path::Path::new("/usr/share/fonts/liberation/LiberationSans-Bold.ttf");
+    if sys_ttf.exists() {
+        let woff_res = registry.execute_job(
+            &JobRequest {
+                inputs: vec![sys_ttf.to_path_buf()],
+                target_format: "woff".into(),
+                options: ConversionOptions::default(),
+                output: OutputRule {
+                    folder_mode: FolderMode::Fixed,
+                    fixed_dir: Some(dir.path().to_path_buf()),
+                    ..Default::default()
+                },
+            },
+            &[],
+        );
+        assert!(woff_res.outcomes[0].error.is_none(), "{:?}", woff_res.outcomes[0].error);
+        let woff_path = woff_res.outcomes[0].outputs[0].clone();
+        assert_eq!(&fs::read(&woff_path).unwrap()[0..4], b"wOFF");
+
+        let back_ttf = registry.execute_job(
+            &JobRequest {
+                inputs: vec![woff_path],
+                target_format: "ttf".into(),
+                options: ConversionOptions::default(),
+                output: OutputRule {
+                    folder_mode: FolderMode::Subfolder,
+                    subfolder_name: "fontback".into(),
+                    ..Default::default()
+                },
+            },
+            &[],
+        );
+        assert!(back_ttf.outcomes[0].error.is_none(), "{:?}", back_ttf.outcomes[0].error);
+        assert!(fs::read(&back_ttf.outcomes[0].outputs[0]).unwrap().len() > 1000);
+    }
+}

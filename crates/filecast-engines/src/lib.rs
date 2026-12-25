@@ -1,11 +1,14 @@
 pub mod archive;
+pub mod cad_vector;
 pub mod containers;
 pub mod data;
 pub mod external;
 pub mod external_extra;
+pub mod fonts;
 pub mod geo;
 pub mod image_rs;
 pub mod installer;
+pub mod midi;
 pub mod model3d;
 pub mod office_ooxml;
 pub mod palettes;

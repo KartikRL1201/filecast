@@ -797,3 +797,109 @@ impl Converter for ExifToolConverter {
         Ok(vec![ctx.output.clone()])
     }
 }
+
+// --- Whisper (optional speech -> SRT subtitles) ---
+
+const WHISPER_EDGES: &[ConversionEdge] = &[
+    ConversionEdge::new("mp4", "srt", 30),
+    ConversionEdge::new("mkv", "srt", 30),
+    ConversionEdge::new("mov", "srt", 30),
+    ConversionEdge::new("webm", "srt", 30),
+    ConversionEdge::new("mp3", "srt", 25),
+    ConversionEdge::new("wav", "srt", 25),
+    ConversionEdge::new("m4a", "srt", 25),
+    ConversionEdge::new("flac", "srt", 25),
+    ConversionEdge::new("ogg", "srt", 25),
+];
+
+pub struct WhisperConverter {
+    bin: Option<PathBuf>,
+    model: Option<PathBuf>,
+}
+
+impl WhisperConverter {
+    pub fn detect() -> Self {
+        let bin = find_in_path("whisper-cli").or_else(|| find_in_path("whisper-cpp"));
+        let model = crate::installer::engines_root().and_then(|root| {
+            let p = root.join("whisper-model").join("ggml-base.bin");
+            p.is_file().then_some(p)
+        });
+        Self { bin, model }
+    }
+}
+
+impl Converter for WhisperConverter {
+    fn id(&self) -> &'static str {
+        "whisper"
+    }
+
+    fn description(&self) -> &'static str {
+        "External speech-to-subtitle transcriber (whisper.cpp)"
+    }
+
+    fn is_available(&self) -> bool {
+        self.bin.is_some() && self.model.is_some()
+    }
+
+    fn max_concurrency(&self) -> usize {
+        1
+    }
+
+    fn edges(&self) -> &[ConversionEdge] {
+        WHISPER_EDGES
+    }
+
+    fn convert(&self, ctx: &ConversionContext<'_>) -> Result<Vec<PathBuf>, ConversionError> {
+        let (Some(bin), Some(model)) = (&self.bin, &self.model) else {
+            return Err(ConversionError::EngineUnavailable {
+                engine: self.id().into(),
+            });
+        };
+        let tmp_dir = unique_temp_dir("whisper")?;
+        let wav = tmp_dir.join("audio.wav");
+        let out_base = tmp_dir.join("out");
+        let ffmpeg = find_in_path("ffmpeg").ok_or_else(|| ConversionError::EngineUnavailable {
+            engine: "ffmpeg".into(),
+        })?;
+        let ff_res = run_cmd(
+            &ffmpeg,
+            &[
+                "-y".into(),
+                "-hide_banner".into(),
+                "-loglevel".into(),
+                "error".into(),
+                "-i".into(),
+                ctx.input.to_string_lossy().into_owned(),
+                "-ar".into(),
+                "16000".into(),
+                "-ac".into(),
+                "1".into(),
+                wav.to_string_lossy().into_owned(),
+            ],
+        );
+        if let Err(e) = ff_res {
+            let _ = fs::remove_dir_all(&tmp_dir);
+            return Err(e);
+        }
+        let w_res = run_cmd(
+            bin,
+            &[
+                "-m".into(),
+                model.to_string_lossy().into_owned(),
+                "-f".into(),
+                wav.to_string_lossy().into_owned(),
+                "-osrt".into(),
+                "-of".into(),
+                out_base.to_string_lossy().into_owned(),
+            ],
+        );
+        let srt = out_base.with_extension("srt");
+        if w_res.is_ok() && srt.exists() {
+            fs::copy(&srt, ctx.output)?;
+            let _ = fs::remove_dir_all(&tmp_dir);
+            return Ok(vec![ctx.output.clone()]);
+        }
+        let _ = fs::remove_dir_all(&tmp_dir);
+        Err(ConversionError::Failed("whisper did not produce SRT output".into()))
+    }
+}
